@@ -116,6 +116,17 @@ class AutomaticLookupTests(unittest.TestCase):
             row = db.execute("SELECT title, lookup_status FROM books WHERE id = 'existing'").fetchone()
         self.assertEqual(row, ("Already saved", "idle"))
 
+    def test_migration_preserves_a_previously_edited_empty_description(self):
+        with sqlite3.connect(main.DB_PATH) as db:
+            db.execute("DROP TABLE books")
+            db.execute("CREATE TABLE books (id TEXT PRIMARY KEY, title TEXT NOT NULL, lookup_status TEXT, synopsis TEXT)")
+            db.execute("INSERT INTO books (id, title, lookup_status) VALUES ('edited', 'A Book', 'edited')")
+            db.execute("INSERT INTO books (id, title, lookup_status) VALUES ('found', 'Another Book', 'found')")
+        main.initialize_db()
+        with sqlite3.connect(main.DB_PATH) as db:
+            flags = dict(db.execute("SELECT id, synopsis_manually_edited FROM books"))
+        self.assertEqual(flags, {"edited": 1, "found": 0})
+
     def test_existing_book_can_fill_missing_description_without_replacing_edits(self):
         book, _tasks = self.add_book()
         main.update_book(book["id"], main.BookUpdate(metadata_source="Open Library", metadata_id="/works/OL123W"))
@@ -127,6 +138,93 @@ class AutomaticLookupTests(unittest.TestCase):
         with patch.object(main, "open_library_description", return_value="A different description."):
             saved = main.fill_saved_description(book["id"])
         self.assertEqual(saved["synopsis"], "My description.")
+        self.assertIsNone(saved["synopsis_source"])
+
+    def test_new_book_uses_literal_if_open_library_has_no_description(self):
+        book, tasks = self.add_book()
+        fallback = {"synopsis": "A second catalog synopsis.", "source": "Literal", "url": "https://literal.club/book/sample"}
+        with patch.object(main, "search_catalog", return_value=[dict(MATCH)]), patch.object(
+            main, "open_library_description", return_value=None
+        ), patch.object(main, "literal_description", return_value=fallback):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["synopsis"], fallback["synopsis"])
+        self.assertEqual(saved["synopsis_source"], "Literal")
+        self.assertEqual(saved["synopsis_source_url"], fallback["url"])
+        self.assertEqual(saved["metadata_source"], "Open Library")
+
+    def test_literal_requires_matching_title_and_author_or_exact_isbn(self):
+        wrong = {"title": "The Sample Book", "authors": [{"name": "Someone Else"}],
+                 "isbn10": "1234567890", "description": "Wrong author", "slug": "wrong"}
+        correct = {"title": "The Sample Book", "authors": [{"name": "A Writer"}],
+                   "isbn10": "9999999999", "description": "The right story", "slug": "right"}
+        with patch.object(main, "literal_query", side_effect=[{"bookByIsbn": wrong}, {"searchBookV2": [wrong, correct]}, {"bookBySlug": correct}]):
+            found = main.literal_description("The Sample Book", ["A. Writer"], "1234567890")
+        self.assertEqual(found["synopsis"], "The right story")
+        self.assertEqual(found["url"], "https://literal.club/book/right")
+
+        with patch.object(main, "literal_query", return_value={"searchBookV2": [wrong]}):
+            self.assertIsNone(main.literal_description("The Sample Book", ["A. Writer"], None))
+
+    def test_literal_matches_ampersand_title_variant(self):
+        book = {"title": "Amber & Dusk", "authors": [{"name": "Lyra Selene"}],
+                "description": "A matching synopsis.", "slug": "amber-and-dusk"}
+        with patch.object(main, "literal_query", side_effect=[{"searchBookV2": []}, {"searchBookV2": [book]}, {"bookBySlug": book}]) as query:
+            found = main.literal_description("Amber and Dusk", ["Lyra Selene"], None)
+        self.assertEqual(found["synopsis"], "A matching synopsis.")
+        self.assertEqual(query.call_args_list[1].args[1], {"term": "Amber & Dusk"})
+
+    def test_fallback_does_not_overwrite_a_concurrent_synopsis_edit(self):
+        book, _tasks = self.add_book()
+        main.update_book(book["id"], main.BookUpdate(authors=["A. Writer"], metadata_source="Open Library", metadata_id="/works/OL123W"))
+
+        def edit_during_lookup(*_args):
+            main.update_book(book["id"], main.BookUpdate(synopsis="My own notes."))
+            return {"synopsis": "An automatic synopsis.", "source": "Literal", "url": None}
+
+        with patch.object(main, "open_library_description", return_value=None), patch.object(
+            main, "literal_description", side_effect=edit_during_lookup
+        ):
+            saved = main.fill_saved_description(book["id"])
+        self.assertEqual(saved["synopsis"], "My own notes.")
+        self.assertIsNone(saved["synopsis_source"])
+
+    def test_fallback_does_not_apply_after_the_book_identity_changes(self):
+        book, _tasks = self.add_book()
+        main.update_book(book["id"], main.BookUpdate(authors=["A. Writer"], metadata_source="Open Library", metadata_id="/works/OL123W"))
+
+        def change_match_during_lookup(*_args):
+            main.update_book(book["id"], main.BookUpdate(title="Another Book", metadata_source="Open Library", metadata_id="/works/OL456W"))
+            return {"synopsis": "The old book's synopsis.", "source": "Literal", "url": None}
+
+        with patch.object(main, "open_library_description", return_value=None), patch.object(
+            main, "literal_description", side_effect=change_match_during_lookup
+        ):
+            saved = main.fill_saved_description(book["id"])
+        self.assertEqual(saved["title"], "Another Book")
+        self.assertIsNone(saved["synopsis"])
+
+    def test_user_can_edit_book_details_and_still_get_a_missing_description(self):
+        book, _tasks = self.add_book()
+        main.update_book(book["id"], main.BookUpdate(metadata_source="Open Library", metadata_id="/works/OL123W"))
+        main.update_book(book["id"], main.BookUpdate(title="A Corrected Title", authors=["A. Writer"]))
+        fallback = {"synopsis": "A matching synopsis.", "source": "Literal", "url": None}
+        with patch.object(main, "open_library_description") as old_catalog, patch.object(
+            main, "literal_description", return_value=fallback
+        ):
+            saved = main.fill_saved_description(book["id"])
+        old_catalog.assert_not_called()
+        self.assertEqual(saved["title"], "A Corrected Title")
+        self.assertEqual(saved["synopsis"], "A matching synopsis.")
+
+    def test_deliberately_cleared_description_is_not_refilled(self):
+        book, _tasks = self.add_book()
+        main.update_book(book["id"], main.BookUpdate(synopsis="Catalog description.", metadata_source="Open Library", metadata_id="/works/OL123W"))
+        main.update_book(book["id"], main.BookUpdate(synopsis=None))
+        with patch.object(main, "find_description") as search:
+            saved = main.fill_saved_description(book["id"])
+        search.assert_not_called()
+        self.assertIsNone(saved["synopsis"])
 
     def test_spine_image_is_saved_without_changing_the_cover(self):
         book, _tasks = self.add_book()

@@ -11,6 +11,9 @@ export type Book = {
   page_count: number | null
   runtime_minutes: number | null
   synopsis: string | null
+  synopsis_source: string | null
+  synopsis_source_url: string | null
+  synopsis_manually_edited: boolean | number
   genre_tags: string[]
   genre_source: 'manual' | 'catalog' | 'ai'
   cover_url: string | null

@@ -24,6 +24,10 @@ function spineSearchUrl(book: Book) {
   return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(terms)}`
 }
 
+function descriptionAttemptKey(book: Book) {
+  return `${book.id}:${book.title}:${book.metadata_source}:${book.metadata_id}:${book.isbn}:${book.authors.join('|')}`
+}
+
 function resizeSpineImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
@@ -80,6 +84,7 @@ export default function App() {
   const [editGenres, setEditGenres] = useState('')
   const [editFormat, setEditFormat] = useState<BookFormat>('physical')
   const [editSpineImage, setEditSpineImage] = useState('')
+  const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
 
   function mergeBook(updated: Book) {
@@ -142,11 +147,14 @@ export default function App() {
 
   useEffect(() => {
     const book = selectedBook
-    if (!book || book.synopsis || book.metadata_source !== 'Open Library' || !book.metadata_id || !['idle', 'found'].includes(book.lookup_status)) return
-    const key = `${book.id}:${book.metadata_id}`
+    if (!book || book.synopsis || book.synopsis_manually_edited || !['idle', 'found', 'edited'].includes(book.lookup_status)) return
+    if (!book.isbn && !book.authors.length && !(book.metadata_source === 'Open Library' && book.metadata_id)) return
+    const key = descriptionAttemptKey(book)
     if (attemptedDescriptions.current.has(key)) return
     attemptedDescriptions.current.add(key)
+    setDescriptionLookingId(book.id)
     void api.fillDescription(book.id).then(mergeBook).catch(() => { /* The book stays available if the catalog is offline. */ })
+      .finally(() => setDescriptionLookingId((current) => current === book.id ? null : current))
   }, [selectedBook])
 
   function selectBook(book: Book) {
@@ -301,6 +309,7 @@ export default function App() {
         metadata_source: match.provider,
         metadata_id: match.provider_id,
       })
+      attemptedDescriptions.current.delete(descriptionAttemptKey(updated))
       mergeBook(updated)
       setMatches([])
     } catch (reason) {
@@ -408,7 +417,7 @@ export default function App() {
             {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
             {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
-            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p></div>
+            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
             <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Find a spine image ↗</a><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>

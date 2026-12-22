@@ -91,6 +91,9 @@ def initialize_db():
                 page_count INTEGER,
                 runtime_minutes INTEGER,
                 synopsis TEXT,
+                synopsis_source TEXT,
+                synopsis_source_url TEXT,
+                synopsis_manually_edited INTEGER NOT NULL DEFAULT 0,
                 genre_tags TEXT NOT NULL DEFAULT '[]',
                 genre_source TEXT NOT NULL DEFAULT 'manual',
                 cover_url TEXT,
@@ -108,6 +111,15 @@ def initialize_db():
             db.execute("ALTER TABLE books ADD COLUMN lookup_status TEXT NOT NULL DEFAULT 'idle'")
         if "spine_image" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN spine_image TEXT")
+        if "synopsis_source" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN synopsis_source TEXT")
+        if "synopsis_source_url" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN synopsis_source_url TEXT")
+        if "synopsis_manually_edited" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN synopsis_manually_edited INTEGER NOT NULL DEFAULT 0")
+            # Older edited records may have had a description deliberately cleared.
+            if "synopsis" in columns and "lookup_status" in columns:
+                db.execute("UPDATE books SET synopsis_manually_edited = 1 WHERE lookup_status = 'edited' AND (synopsis IS NULL OR synopsis = '')")
 
 
 def now_iso():
@@ -172,6 +184,13 @@ def update_book(book_id: str, payload: BookUpdate):
     updates = payload.dict(exclude_unset=True)
     if not updates:
         raise HTTPException(status_code=400, detail="There are no changes to save.")
+    if "synopsis" in updates:
+        # A hand-edited description is no longer attributed to a catalog.
+        catalog_match = updates.get("metadata_source") in ("Open Library", "Google Books")
+        source = updates.get("metadata_source") if updates["synopsis"] and catalog_match else None
+        updates["synopsis_source"] = source if source in ("Open Library", "Google Books") else None
+        updates["synopsis_source_url"] = None
+        updates["synopsis_manually_edited"] = 0 if catalog_match else 1
     json_fields = {"authors", "genre_tags"}
     columns = []
     values = []
@@ -376,6 +395,101 @@ def open_library_description(work_id):
     return plain_description(data.get("description"))
 
 
+def literal_query(query, variables):
+    request = Request(
+        "https://literal.club/graphql/",
+        data=json.dumps({"query": query, "variables": variables}).encode("utf-8"),
+        headers={"User-Agent": "TBR-Shelf/0.1 (personal local bookshelf)", "Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urlopen(request, timeout=8) as response:
+        result = json.loads(response.read().decode("utf-8"))
+    data = result.get("data") if isinstance(result, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def literal_description(title, authors, isbn):
+    """Look up a synopsis only when the title and author or exact ISBN agree."""
+    def normalize_book_title(value):
+        return normalized_title((value or "").replace("&", " and "))
+
+    expected_title = normalize_book_title(title)
+    expected_authors = {normalized_title(name) for name in (authors or []) if normalized_title(name)}
+    clean_isbn = re.sub(r"[^0-9Xx]", "", isbn or "").upper()
+    if not re.fullmatch(r"(?:\d{9}[\dX]|\d{13})", clean_isbn):
+        clean_isbn = ""
+    if not expected_title or (not expected_authors and not clean_isbn):
+        return None
+
+    def matches(candidate, require_isbn=False):
+        if not isinstance(candidate, dict) or normalize_book_title(candidate.get("title")) != expected_title:
+            return False
+        actual_authors = {normalized_title(author.get("name")) for author in (candidate.get("authors") or []) if isinstance(author, dict)}
+        actual_isbns = {re.sub(r"[^0-9Xx]", "", candidate.get(field) or "").upper() for field in ("isbn10", "isbn13")}
+        if require_isbn and clean_isbn not in actual_isbns:
+            return False
+        if expected_authors:
+            if not expected_authors.intersection(actual_authors):
+                return False
+        elif clean_isbn not in actual_isbns:
+            return False
+        return True
+
+    def matched_description(candidate, require_isbn=False):
+        if not matches(candidate, require_isbn):
+            return None
+        synopsis = plain_description(candidate.get("description"))
+        if not synopsis:
+            return None
+        slug = candidate.get("slug") or ""
+        url = "https://literal.club/book/" + slug if re.fullmatch(r"[A-Za-z0-9-]{1,200}", slug) else None
+        return {"synopsis": synopsis, "source": "Literal", "url": url}
+
+    fields = "title slug isbn10 isbn13 description authors { name }"
+    if clean_isbn:
+        data = literal_query("query($isbn: String!) { bookByIsbn(isbn: $isbn) { " + fields + " } }", {"isbn": clean_isbn})
+        match = matched_description(data.get("bookByIsbn"), require_isbn=True)
+        if match:
+            return match
+    if expected_authors:
+        terms = [title]
+        if re.search(r"\band\b", title, flags=re.IGNORECASE):
+            terms.append(re.sub(r"\band\b", "&", title, flags=re.IGNORECASE))
+        elif "&" in title:
+            terms.append(title.replace("&", "and"))
+        seen_slugs = set()
+        for term in terms:
+            data = literal_query("query($term: String!) { searchBookV2(query: $term) { title slug authors { name } } }", {"term": term})
+            for candidate in (data.get("searchBookV2") or [])[:20]:
+                if not matches(candidate):
+                    continue
+                slug = candidate.get("slug") or ""
+                if not re.fullmatch(r"[A-Za-z0-9-]{1,200}", slug) or slug in seen_slugs:
+                    continue
+                seen_slugs.add(slug)
+                detail = literal_query("query($slug: String!) { bookBySlug(slug: $slug) { " + fields + " } }", {"slug": slug})
+                match = matched_description(detail.get("bookBySlug"))
+                if match:
+                    return match
+                if len(seen_slugs) >= 3:
+                    return None
+    return None
+
+
+def find_description(title, authors, isbn, metadata_source, metadata_id):
+    if metadata_source == "Open Library":
+        try:
+            synopsis = open_library_description(metadata_id)
+            if synopsis:
+                return {"synopsis": synopsis, "source": "Open Library", "url": None}
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+            pass
+    try:
+        return literal_description(title, authors, isbn)
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, TypeError, AttributeError):
+        return None
+
+
 @app.post("/api/books/{book_id}/fill-description")
 def fill_saved_description(book_id: str):
     with connect_db() as db:
@@ -383,19 +497,22 @@ def fill_saved_description(book_id: str):
     if row is None:
         raise HTTPException(status_code=404, detail="Book not found.")
     book = to_book(row)
-    if book["synopsis"] or book["metadata_source"] != "Open Library" or book["lookup_status"] not in ("idle", "found"):
+    if book["synopsis"] or book["synopsis_manually_edited"] or book["lookup_status"] not in ("idle", "found", "edited"):
         return book
-    try:
-        synopsis = open_library_description(book["metadata_id"])
-    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
-        synopsis = None
-    if synopsis:
+    # Manual title/author edits can leave an old catalog ID behind, so match the
+    # edited identity with the secondary source instead of trusting that ID.
+    source = book["metadata_source"] if book["lookup_status"] != "edited" else None
+    result = find_description(book["title"], book["authors"], book["isbn"], source, book["metadata_id"])
+    if result:
         with connect_db() as db:
             db.execute(
-                """UPDATE books SET synopsis = ?, updated_at = ?
-                    WHERE id = ? AND metadata_source = 'Open Library' AND metadata_id = ?
-                    AND lookup_status IN ('idle', 'found') AND (synopsis IS NULL OR synopsis = '')""",
-                (synopsis, now_iso(), book_id, book["metadata_id"]),
+                """UPDATE books SET synopsis = ?, synopsis_source = ?, synopsis_source_url = ?, updated_at = ?
+                    WHERE id = ? AND title IS ? AND authors IS ? AND isbn IS ?
+                    AND metadata_source IS ? AND metadata_id IS ?
+                    AND lookup_status IN ('idle', 'found', 'edited') AND synopsis_manually_edited = 0
+                    AND (synopsis IS NULL OR synopsis = '')""",
+                (result["synopsis"], result["source"], result["url"], now_iso(), book_id,
+                 row["title"], row["authors"], row["isbn"], row["metadata_source"], row["metadata_id"]),
             )
     return get_book(book_id)
 
@@ -459,11 +576,13 @@ def enrich_new_book(book_id, title):
         if not match:
             status = "not_found"
         else:
-            if match["provider"] == "Open Library" and not match.get("synopsis"):
-                try:
-                    match["synopsis"] = open_library_description(match.get("provider_id"))
-                except (HTTPError, URLError, TimeoutError, ValueError, OSError):
-                    pass
+            description = ({"synopsis": match["synopsis"], "source": match["provider"], "url": None}
+                           if match.get("synopsis") else find_description(
+                               match.get("title"), match.get("authors"), match.get("isbn"),
+                               match.get("provider"), match.get("provider_id")))
+            match["synopsis"] = description["synopsis"] if description else None
+            match["synopsis_source"] = description["source"] if description else None
+            match["synopsis_source_url"] = description["url"] if description else None
             status = "found"
     except Exception:
         logging.getLogger(__name__).exception("Automatic book lookup failed")
@@ -474,13 +593,13 @@ def enrich_new_book(book_id, title):
         if match:
             # Apply only while the original book is still awaiting this lookup.
             db.execute(
-                """UPDATE books SET authors = ?, published_date = ?, page_count = ?, synopsis = ?,
+                """UPDATE books SET authors = ?, published_date = ?, page_count = ?, synopsis = ?, synopsis_source = ?, synopsis_source_url = ?,
                     genre_tags = ?, genre_source = 'catalog', cover_url = ?, isbn = ?,
                     metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
                     WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
                 (
                     json.dumps(match.get("authors") or []), match.get("published_date"),
-                    match.get("page_count"), match.get("synopsis"),
+                    match.get("page_count"), match.get("synopsis"), match.get("synopsis_source"), match.get("synopsis_source_url"),
                     json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),
                     match.get("isbn"), match.get("provider"), match.get("provider_id"),
                     status, now_iso(), book_id, title,
