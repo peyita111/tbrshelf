@@ -149,7 +149,7 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
 .detail-heading { display: flex; justify-content: space-between; align-items: end; gap: 28px; }
 .detail-script { margin: 0 0 6px; color: var(--wine); font-family: "Wisteria Tale", Georgia, serif; font-size: 25px; line-height: 1; }
 .detail-heading h2, .edit-heading h2 { margin: 0; color: var(--ink); font-size: clamp(36px, 4.5vw, 58px); letter-spacing: -.025em; line-height: 1.03; }
-.detail-heading h2 { font-family: "Jessie Buckley", Georgia, serif; font-size: clamp(28px, 3vw, 42px); text-transform: lowercase; }
+.detail-heading h2 { font-family: "Lovers in New York", Georgia, serif; font-size: clamp(28px, 3vw, 42px); text-transform: lowercase; }
 .author-line { margin: 7px 0 0; color: #806e60; font-size: 18px; }
 .book-facts { display: flex; flex-wrap: wrap; gap: 26px; }
 .book-facts div { display: grid; gap: 5px; }
