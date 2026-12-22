@@ -139,7 +139,6 @@ export default function App() {
   }, [books, activeFormat, showRead, shelfQuery, sortBy])
   const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
-  const shelfCount = books.filter((book) => showRead ? book.status === 'read' : book.status !== 'read').length
 
   useEffect(() => {
     if (selectedId && !selectedBook) { setSelectedId(null); setEditing(false); setMatches([]) }
@@ -411,11 +410,9 @@ export default function App() {
           </select>
           <button type="submit" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'} <span aria-hidden="true">↗</span></button>
         </form>
-        <p className="add-note">Add a title and its details will follow.</p>
       </section>
 
       <section className="library" aria-label={showRead ? 'Read books' : 'To be read books'}>
-        <div className="library-topline"><span>YOUR {showRead ? 'READ' : 'TBR'} COLLECTION</span><span>{String(shelfCount).padStart(2, '0')} {shelfCount === 1 ? 'BOOK' : 'BOOKS'}</span></div>
         <div className="format-filter" role="group" aria-label="Filter books by format">
           {filters.map((filter) => <button key={filter.id} type="button" className={activeFormat === filter.id ? 'active' : ''} aria-pressed={activeFormat === filter.id} onClick={() => changeFilter(filter.id)}>{filter.label}</button>)}
         </div>
