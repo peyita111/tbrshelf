@@ -1,0 +1,35 @@
+export type BookFormat = 'physical' | 'audiobook' | 'epub'
+export type BookStatus = 'to_read' | 'reading' | 'read'
+
+export type Book = {
+  id: string
+  title: string
+  authors: string[]
+  format: BookFormat
+  status: BookStatus
+  published_date: string | null
+  page_count: number | null
+  runtime_minutes: number | null
+  synopsis: string | null
+  genre_tags: string[]
+  genre_source: 'manual' | 'catalog' | 'ai'
+  cover_url: string | null
+  isbn: string | null
+  metadata_source: string | null
+  metadata_id: string | null
+  added_at: string
+  updated_at: string
+}
+
+export type CatalogMatch = {
+  provider: string
+  provider_id: string | null
+  title: string
+  authors: string[]
+  published_date: string | null
+  page_count: number | null
+  synopsis: string | null
+  categories: string[]
+  cover_url: string | null
+  isbn: string | null
+}

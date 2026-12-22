@@ -1,0 +1,23 @@
+# Local Python environment and secrets
+backend/.venv/
+backend/.env*
+!backend/.env.example
+backend/data/
+backend/__pycache__/
+*.py[cod]
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
+frontend/.env*
+!frontend/.env.example
+frontend/*.tsbuildinfo
+.pnpm-store/
+
+# Local design references and supplied font files
+inspo/
+frontend/public/fonts/
+
+# Editor and operating system files
+.DS_Store
+.vscode/
