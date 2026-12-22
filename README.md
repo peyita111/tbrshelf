@@ -9,7 +9,7 @@ A private bookshelf app for managing books across Physical, Audiobooks, and ePub
 - Book records are stored locally in `backend/data/bookshelf.sqlite3`.
 - Quick add saves the title to the chosen format immediately, then looks up a matching cover and book details in the background.
 - All formats can appear together in one row, or be filtered by format. The shelf opens with closed spines; choose a book to turn it and show its details beside the cover.
-- Opened titles use matching Open Library capitalization when available, while keeping the saved title unchanged.
+- Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
 - Default spines use the book title and author and draw their color from the cover when it can be read. Books without a readable cover use a shelf color; a spine photo can also be uploaded or linked from Edit details.
 - The project is developed locally, with GitHub as its code repository.
 
