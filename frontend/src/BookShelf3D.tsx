@@ -1,6 +1,8 @@
 import { MathUtils } from 'three'
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, WheelEvent } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode, WheelEvent } from 'react'
+import { paletteForCover } from './coverPalette'
+import type { BookPalette } from './coverPalette'
 import type { Book } from './types'
 
 const palettes = [
@@ -18,8 +20,9 @@ function numberFor(value: string) {
   return [...value].reduce((result, char) => ((result * 31) + char.charCodeAt(0)) >>> 0, 7)
 }
 
-function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
+function ShelfBook({ book, index, selected, compact, reducedMotion, onSelect }: {
   book: Book
+  index: number
   selected: boolean
   compact: boolean
   reducedMotion: boolean
@@ -29,14 +32,26 @@ function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
   const progress = useRef(selected ? 1 : 0)
   const [brokenSpine, setBrokenSpine] = useState(false)
   const [brokenCover, setBrokenCover] = useState(false)
+  const [coverPalette, setCoverPalette] = useState<BookPalette | null>(null)
   const number = numberFor(book.id)
-  const palette = palettes[number % palettes.length]
-  const height = (compact ? 228 : 290) + (number % (compact ? 28 : 45))
-  const spineWidth = Math.round(MathUtils.clamp((compact ? 46 : 57) + (book.page_count ?? 260) / 30, compact ? 50 : 62, compact ? 66 : 82))
+  const palette = coverPalette ?? palettes[number % palettes.length]
+  const height = (compact ? 205 : 265) + (number % (compact ? 58 : 95))
+  const spineWidth = Math.round(MathUtils.clamp((compact ? 36 : 42) + (book.page_count ?? 260) / 17, compact ? 43 : 52, compact ? 76 : 92))
   const coverWidth = Math.round(height * 0.67)
+  const lean = [-8, 0, 0, 7, 7, 0, -7, -7, 0, 8, 8, 0][index % 12]
 
   useEffect(() => setBrokenSpine(false), [book.spine_image])
   useEffect(() => setBrokenCover(false), [book.cover_url])
+  useEffect(() => {
+    let current = true
+    setCoverPalette(null)
+    if (book.cover_url) {
+      void paletteForCover(book.cover_url, book.id).then((result) => {
+        if (current) setCoverPalette(result)
+      })
+    }
+    return () => { current = false }
+  }, [book.cover_url, book.id])
 
   useEffect(() => {
     const element = buttonRef.current
@@ -55,11 +70,12 @@ function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
       element.style.setProperty('--cover-angle', `${75 * (1 - value)}deg`)
       element.style.setProperty('--cover-opacity', `${MathUtils.clamp((value - 0.2) / 0.6, 0, 1)}`)
       element.style.setProperty('--lift', `${-10 * value}px`)
+      element.style.setProperty('--lean', `${MathUtils.lerp(lean, 0, value)}deg`)
       if (value !== target) frame = requestAnimationFrame(draw)
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [selected, reducedMotion, spineWidth, coverWidth])
+  }, [selected, reducedMotion, spineWidth, coverWidth, lean])
 
   const styles = {
     '--spine-width': `${spineWidth}px`,
@@ -68,7 +84,7 @@ function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
     '--book-color': palette.cover,
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
-    width: `${selected ? coverWidth : spineWidth}px`,
+    '--base-lean': `${lean}deg`,
   } as CSSProperties
 
   return (
@@ -106,9 +122,39 @@ function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
   )
 }
 
-export default function BookShelf3D({ books, selectedId, onSelect, onStep }: {
+function InlineDetails({ children }: { children: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [hasMore, setHasMore] = useState(false)
+
+  useEffect(() => {
+    const content = containerRef.current?.querySelector<HTMLElement>('.book-details')
+    if (!content) return
+    let active = true
+    const update = () => {
+      if (active) setHasMore(content.scrollHeight - content.scrollTop - content.clientHeight > 4)
+    }
+    content.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(content)
+    const frame = requestAnimationFrame(update)
+    void document.fonts?.ready.then(update)
+    return () => {
+      active = false
+      cancelAnimationFrame(frame)
+      content.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      observer?.disconnect()
+    }
+  }, [children])
+
+  return <div ref={containerRef} className="shelf-inline-details">{children}<p className="details-scroll-hint" aria-hidden="true">{hasMore ? 'Scroll for full details ↓' : '\u00a0'}</p></div>
+}
+
+export default function BookShelf3D({ books, selectedId, details, onSelect, onStep }: {
   books: Book[]
   selectedId: string | null
+  details: ReactNode
   onSelect: (book: Book) => void
   onStep: (direction: number) => void
 }) {
@@ -133,13 +179,17 @@ export default function BookShelf3D({ books, selectedId, onSelect, onStep }: {
       .find((element) => element.dataset.bookId === selectedId)
     if (!item) return
     const timer = window.setTimeout(() => {
-      const itemCenter = item.offsetLeft + item.offsetWidth / 2
-      container.scrollTo({ left: itemCenter - container.clientWidth / 2, behavior: reducedMotion ? 'instant' : 'smooth' })
+      const detail = item.nextElementSibling as HTMLElement | null
+      const detailStyle = detail?.classList.contains('shelf-inline-details') ? window.getComputedStyle(detail) : null
+      const detailWidth = detailStyle && detail ? detail.offsetWidth + (parseFloat(detailStyle.marginLeft) || 0) + (parseFloat(detailStyle.marginRight) || 0) : 0
+      const groupCenter = item.offsetLeft + (item.offsetWidth + detailWidth) / 2
+      container.scrollTo({ left: groupCenter - container.clientWidth / 2, behavior: reducedMotion ? 'instant' : 'smooth' })
     }, reducedMotion ? 0 : 260)
     return () => window.clearTimeout(timer)
-  }, [selectedId, reducedMotion, books.length])
+  }, [selectedId, reducedMotion, compact, books.length])
 
   function handleWheel(event: WheelEvent<HTMLDivElement>) {
+    if (!selectedId || (event.target instanceof Element && event.target.closest('.book-details'))) return
     if (Math.abs(event.deltaY) < 18 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
     const now = Date.now()
     if (now - lastWheelAt.current < 450) return
@@ -150,8 +200,11 @@ export default function BookShelf3D({ books, selectedId, onSelect, onStep }: {
   return (
     <div ref={scrollRef} className="shelf-scroller" onWheel={handleWheel} aria-label="Books on your shelf">
       <div className="shelf-row">
-        {books.map((book) => (
-          <ShelfBook key={book.id} book={book} selected={book.id === selectedId} compact={compact} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} />
+        {books.map((book, index) => (
+          <Fragment key={book.id}>
+            <ShelfBook book={book} index={index} selected={book.id === selectedId} compact={compact} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} />
+            {book.id === selectedId && details && <InlineDetails>{details}</InlineDetails>}
+          </Fragment>
         ))}
       </div>
     </div>

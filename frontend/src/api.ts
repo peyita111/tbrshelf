@@ -18,6 +18,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 export const api = {
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),
+  coverForColorUrl: (id: string) => `${API_BASE}/api/books/${encodeURIComponent(id)}/cover-for-color`,
   addBook: (title: string, format: BookFormat) =>
     request<Book>('/api/books', {
       method: 'POST',

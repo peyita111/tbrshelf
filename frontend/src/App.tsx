@@ -95,7 +95,7 @@ export default function App() {
 
   useEffect(() => {
     api.books()
-      .then((items) => { setBooks(items); setSelectedId(items[0]?.id ?? null) })
+      .then(setBooks)
       .catch((reason: Error) => setError(`Could not reach your bookshelf: ${reason.message}`))
       .finally(() => setLoading(false))
   }, [])
@@ -137,12 +137,12 @@ export default function App() {
       return b.added_at.localeCompare(a.added_at)
     })
   }, [books, activeFormat, showRead, shelfQuery, sortBy])
-  const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? visibleBooks[0] ?? null
+  const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
   const shelfCount = books.filter((book) => showRead ? book.status === 'read' : book.status !== 'read').length
 
   useEffect(() => {
-    if (selectedBook && selectedBook.id !== selectedId) setSelectedId(selectedBook.id)
+    if (selectedId && !selectedBook) { setSelectedId(null); setEditing(false); setMatches([]) }
   }, [selectedBook, selectedId])
 
   useEffect(() => {
@@ -157,8 +157,15 @@ export default function App() {
       .finally(() => setDescriptionLookingId((current) => current === book.id ? null : current))
   }, [selectedBook])
 
-  function selectBook(book: Book) {
-    setSelectedId(book.id)
+  function selectBook(book: Book, toggle = true) {
+    setSelectedId((current) => toggle && current === book.id ? null : book.id)
+    setMatches([])
+    setEditing(false)
+    setFormError('')
+  }
+
+  function closeBook() {
+    setSelectedId(null)
     setMatches([])
     setEditing(false)
     setFormError('')
@@ -166,11 +173,14 @@ export default function App() {
 
   function moveSelection(direction: number) {
     if (!visibleBooks.length) return
-    const next = Math.min(visibleBooks.length - 1, Math.max(0, Math.max(0, selectedIndex) + direction))
-    selectBook(visibleBooks[next])
+    const next = selectedIndex < 0 ? (direction > 0 ? 0 : visibleBooks.length - 1)
+      : Math.min(visibleBooks.length - 1, Math.max(0, selectedIndex + direction))
+    if (next !== selectedIndex) selectBook(visibleBooks[next], false)
   }
 
   function handleShelfKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.target instanceof Element && event.target.closest('.book-details')) return
+    if (event.key === 'Escape' && selectedBook) { event.preventDefault(); closeBook(); return }
     if (event.key === 'ArrowRight') { event.preventDefault(); moveSelection(1) }
     if (event.key === 'ArrowLeft') { event.preventDefault(); moveSelection(-1) }
   }
@@ -178,6 +188,7 @@ export default function App() {
   function changeFilter(filter: ShelfFilter) {
     setActiveFormat(filter)
     if (filter !== 'all') setAddFormat(filter)
+    setSelectedId(null)
     setMatches([])
     setEditing(false)
   }
@@ -192,7 +203,7 @@ export default function App() {
     try {
       const created = await api.addBook(nextTitle, addFormat)
       setBooks((current) => [created, ...current])
-      setSelectedId(created.id)
+      setSelectedId(null)
       setTitle('')
       setShowRead(false)
       setShelfQuery('')
@@ -347,12 +358,43 @@ export default function App() {
     }
   }
 
+  const bookDetails = selectedBook ? (
+    <article className="book-details" aria-live="polite" tabIndex={0} aria-label={`Details for ${selectedBook.title}`}>
+          <div className="book-details-top"><button type="button" onClick={closeBook} aria-label="Close book details">{editing ? 'Close book ×' : 'Close ×'}</button></div>
+          {editing ? <form onSubmit={saveDetails} className="edit-form">
+            <div className="edit-heading"><div><p className="detail-script">make it yours</p><h2>Edit book details</h2></div><button type="button" className="close-edit" onClick={() => setEditing(false)}>Cancel edit ×</button></div>
+            <div className="edit-grid">
+              <label>Title<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} required /></label>
+              <label>Author<input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder="Separate authors with commas" /></label>
+              <label>Format<select value={editFormat} onChange={(event) => setEditFormat(event.target.value as BookFormat)}>{formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}</select></label>
+              <label>Published<input value={editYear} onChange={(event) => setEditYear(event.target.value)} placeholder="Year or full date" /></label>
+              {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
+              <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
+              <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
+              <div className="edit-wide spine-editor"><div><label>Spine image link<input type="text" value={editSpineImage.startsWith('data:') ? '' : editSpineImage} onChange={(event) => setEditSpineImage(event.target.value)} placeholder="Paste a direct image URL" /></label><p>Or upload a photo of the spine. <a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Search for one ↗</a></p><input className="file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload a spine photo" onChange={(event) => void handleSpineFile(event)} />{editSpineImage && <button type="button" className="clear-image" onClick={() => setEditSpineImage('')}>Remove spine image</button>}</div>{editSpineImage && <img src={editSpineImage} alt="Spine image preview" className="spine-preview" />}</div>
+            </div>
+            {formError && <p className="form-error" role="alert">{formError}</p>}
+            <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
+          </form> : <>
+            <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{selectedBook.title}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
+            {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
+            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
+            {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
+            {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
+            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
+            {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
+            {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
+            <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Find a spine image ↗</a><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>
+          </>}
+        </article>
+  ) : null
+
   return (
     <main className="app-shell" id="top">
       <header className="site-header">
         <a href="#top" className="brand-mark" aria-label="TBR Shelf home">tbr shelf<span>✳</span></a>
         <span className="header-caption">A HOME FOR THE STORIES AHEAD</span>
-        <button className="archive-button" onClick={() => { setShowRead((value) => !value); setMatches([]); setEditing(false) }}>
+        <button className="archive-button" onClick={() => { setShowRead((value) => !value); closeBook() }}>
           {showRead ? '← Back to shelf' : `Read shelf  ${books.filter((book) => book.status === 'read').length} ↗`}
         </button>
       </header>
@@ -388,41 +430,15 @@ export default function App() {
 
         <section className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
-            viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} onSelect={selectBook} onStep={moveSelection} /> : (
+            viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} onStep={moveSelection} /> : (
               <div className="book-list-view">{visibleBooks.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>
             )
           ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : 'Add a title above to begin.'}</small></div>}
         </section>
 
-        {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex <= 0} aria-label="Previous book">←</button><span>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex >= visibleBooks.length - 1} aria-label="Next book">→</button></div>}
+        {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">←</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">→</button></div>}
 
-        {selectedBook && <article className="book-details" aria-live="polite">
-          {editing ? <form onSubmit={saveDetails} className="edit-form">
-            <div className="edit-heading"><div><p className="detail-script">make it yours</p><h2>Edit book details</h2></div><button type="button" className="close-edit" onClick={() => setEditing(false)}>Close ×</button></div>
-            <div className="edit-grid">
-              <label>Title<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} required /></label>
-              <label>Author<input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder="Separate authors with commas" /></label>
-              <label>Format<select value={editFormat} onChange={(event) => setEditFormat(event.target.value as BookFormat)}>{formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}</select></label>
-              <label>Published<input value={editYear} onChange={(event) => setEditYear(event.target.value)} placeholder="Year or full date" /></label>
-              {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
-              <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
-              <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
-              <div className="edit-wide spine-editor"><div><label>Spine image link<input type="text" value={editSpineImage.startsWith('data:') ? '' : editSpineImage} onChange={(event) => setEditSpineImage(event.target.value)} placeholder="Paste a direct image URL" /></label><p>Or upload a photo of the spine. <a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Search for one ↗</a></p><input className="file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload a spine photo" onChange={(event) => void handleSpineFile(event)} />{editSpineImage && <button type="button" className="clear-image" onClick={() => setEditSpineImage('')}>Remove spine image</button>}</div>{editSpineImage && <img src={editSpineImage} alt="Spine image preview" className="spine-preview" />}</div>
-            </div>
-            {formError && <p className="form-error" role="alert">{formError}</p>}
-            <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
-          </form> : <>
-            <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{selectedBook.title}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
-            {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
-            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
-            {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
-            {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
-            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
-            {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
-            {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
-            <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Find a spine image ↗</a><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>
-          </>}
-        </article>}
+        {viewMode === 'list' && bookDetails}
       </section>
       <footer className="page-footer"><span>✳</span> a little shelf, just for you <span>✳</span></footer>
     </main>

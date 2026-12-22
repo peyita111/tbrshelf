@@ -13,12 +13,13 @@ from html import unescape
 from pathlib import Path
 from typing import List, Literal, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 
@@ -177,6 +178,37 @@ def get_book(book_id: str):
     if row is None:
         raise HTTPException(status_code=404, detail="Book not found.")
     return to_book(row)
+
+
+class NoCoverRedirects(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+@app.get("/api/books/{book_id}/cover-for-color")
+def cover_for_color(book_id: str):
+    """Make Google Books covers available to the local color sampler."""
+    url = get_book(book_id).get("cover_url") or ""
+    try:
+        parsed = urlsplit(url)
+        allowed = (parsed.scheme == "https" and parsed.hostname == "books.google.com"
+                   and parsed.port in (None, 443) and not parsed.username and not parsed.password
+                   and parsed.path == "/books/content")
+    except ValueError:
+        allowed = False
+    if not allowed:
+        raise HTTPException(status_code=404, detail="Cover is not available for color sampling.")
+
+    request = Request(url, headers={"User-Agent": "TBR-Shelf/0.1 (personal local bookshelf)", "Accept": "image/*"})
+    try:
+        with build_opener(NoCoverRedirects()).open(request, timeout=8) as response:
+            media_type = response.headers.get_content_type()
+            content = response.read(4_000_001)
+    except (HTTPError, URLError, TimeoutError, OSError) as error:
+        raise HTTPException(status_code=502, detail="The cover could not be loaded.") from error
+    if media_type not in ("image/jpeg", "image/png", "image/webp", "image/gif") or not content or len(content) > 4_000_000:
+        raise HTTPException(status_code=502, detail="The cover could not be loaded.")
+    return Response(content, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.patch("/api/books/{book_id}")

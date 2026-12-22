@@ -3,10 +3,10 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
-from fastapi import BackgroundTasks
+from fastapi import BackgroundTasks, HTTPException
 
 import main
 
@@ -231,6 +231,32 @@ class AutomaticLookupTests(unittest.TestCase):
         saved = main.update_book(book["id"], main.BookUpdate(spine_image="https://example.org/spine.jpg"))
         self.assertEqual(saved["spine_image"], "https://example.org/spine.jpg")
         self.assertIsNone(saved["cover_url"])
+
+    def test_color_proxy_only_fetches_google_books_cover_urls(self):
+        blocked = [
+            "http://books.google.com/books/content?id=1",
+            "https://books.google.com.evil.example/books/content?id=1",
+            "https://books.google.com:8443/books/content?id=1",
+            "https://127.0.0.1/books/content?id=1",
+            "https://books.google.com/another/path",
+        ]
+        with patch.object(main, "build_opener") as opener:
+            for url in blocked:
+                with self.subTest(url=url), patch.object(main, "get_book", return_value={"cover_url": url}):
+                    with self.assertRaises(HTTPException):
+                        main.cover_for_color("book-id")
+            opener.assert_not_called()
+
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.headers.get_content_type.return_value = "image/jpeg"
+        response.read.return_value = b"cover bytes"
+        with patch.object(main, "get_book", return_value={"cover_url": "https://books.google.com/books/content?id=1"}), patch.object(main, "build_opener") as opener:
+            opener.return_value.open.return_value = response
+            result = main.cover_for_color("book-id")
+        self.assertEqual(result.body, b"cover bytes")
+        self.assertEqual(result.media_type, "image/jpeg")
+        self.assertIsNone(main.NoCoverRedirects().redirect_request(None, None, 302, "", {}, "https://example.org"))
 
 
 if __name__ == "__main__":

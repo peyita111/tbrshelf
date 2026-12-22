@@ -45,7 +45,7 @@ body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--paper);
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .42; }
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .shelf-stage:focus-visible { outline: 2px solid #a85b47; outline-offset: 4px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .shelf-stage:focus-visible, .book-details:focus-visible { outline: 2px solid #a85b47; outline-offset: 4px; }
 a { color: inherit; }
 
 .app-shell { min-height: 100vh; padding: 0 clamp(18px, 3.5vw, 56px); }
@@ -59,7 +59,7 @@ a { color: inherit; }
 
 .hero { display: flex; align-items: center; flex-direction: column; max-width: 1000px; margin: 0 auto; padding: clamp(26px, 5vw, 72px) 0 44px; text-align: center; }
 .hero-label { margin: 0 0 14px; color: #8d8275; }
-h1, h2, .spine-title, .cover-fallback strong { font-family: "Lovers in New York", Georgia, serif; font-weight: 400; }
+h1, h2, .cover-fallback strong { font-family: "Lovers in New York", Georgia, serif; font-weight: 400; }
 h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spacing: .015em; line-height: 1.4; white-space: nowrap; }
 .hero-script { margin: 28px 0 28px; color: var(--wine); font-family: "Wisteria Tale", Georgia, serif; font-size: clamp(22px, 2.4vw, 32px); line-height: 1.2; }
 .quick-add { display: flex; align-items: center; width: min(100%, 545px); min-height: 50px; border: 1px solid #bfb5aa; background: #fbfaf7; text-align: left; }
@@ -92,17 +92,17 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
 .status-message { display: flex; justify-content: space-between; gap: 12px; margin: 10px 0; border-left: 2px solid var(--wine); background: #eee4db; padding: 10px 12px; color: #67483d; font-size: 14px; }
 .status-message button { border: 0; background: transparent; font-size: 19px; }
 
-.shelf-stage { min-height: 380px; outline: 0; }
+.shelf-stage { min-height: 420px; outline: 0; }
 .shelf-scroller { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; overscroll-behavior-inline: contain; }
-.shelf-row { position: relative; display: flex; width: max-content; min-width: 100%; min-height: 370px; align-items: flex-end; justify-content: center; gap: 6px; border-bottom: 1px solid #d0c7bc; padding: 24px 28px 14px; }
-.shelf-book { position: relative; z-index: 1; display: block; height: var(--book-height); flex: 0 0 auto; overflow: visible; border: 0; background: transparent; padding: 0; transform: translateY(var(--lift, 0)); perspective: 1100px; }
+.shelf-row { position: relative; display: flex; width: max-content; min-width: 100%; min-height: 410px; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid #d0c7bc; padding: 32px 42px 14px; }
+.shelf-book { position: relative; z-index: 1; display: block; width: var(--spine-width); height: var(--book-height); flex: 0 0 auto; overflow: visible; border: 0; background: transparent; padding: 0; transform: translateY(var(--lift, 0)) rotate(var(--lean, var(--base-lean, 0deg))); transform-origin: bottom center; perspective: 1100px; }
 .shelf-book.selected { z-index: 2; }
 .spine-face, .cover-face { position: absolute; bottom: 0; left: 0; display: flex; height: 100%; overflow: hidden; border-radius: 2px 3px 3px 2px; backface-visibility: hidden; box-shadow: 4px 8px 13px #33241b25, inset 3px 0 5px #ffffff1a, inset -3px 0 5px #0000001a; transform-origin: left center; }
 .spine-face { width: var(--spine-width); flex-direction: column; align-items: center; justify-content: space-between; border: 1px solid #0000001a; background: var(--book-color); color: var(--book-ink); padding: 11px 5px 10px; transform: rotateY(var(--spine-angle, 0deg)); }
 .spine-face::before { position: absolute; inset: 4px; border: 1px solid var(--book-accent); content: ''; opacity: .45; pointer-events: none; }
 .spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spine-ornament { position: relative; z-index: 1; color: var(--book-accent); font-family: Georgia, serif; font-size: 16px; line-height: 1; }
-.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; color: var(--book-ink); font-size: 15px; line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
+.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: 17px; line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
 .spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
@@ -111,6 +111,28 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
 .cover-fallback > span { color: var(--book-accent); font-size: 22px; }
 .cover-fallback strong { font-size: 24px; line-height: 1.08; }
 .cover-fallback small { font-size: 12px; }
+.shelf-inline-details { display: flex; width: clamp(320px, 32vw, 420px); height: 380px; flex: 0 0 auto; flex-direction: column; margin: 0 24px 0 18px; }
+.shelf-inline-details + .shelf-book { margin-left: 42px; }
+.shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 14px 8px 0; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
+.details-scroll-hint { flex: 0 0 auto; margin: 0; padding-top: 4px; color: #9c8f80; font-size: 11px; text-align: right; }
+.shelf-inline-details .detail-heading { display: block; }
+.shelf-inline-details .detail-heading h2 { margin-bottom: 8px; font-size: clamp(32px, 3.5vw, 48px); line-height: 1.5; overflow-wrap: anywhere; }
+.shelf-inline-details .author-line { margin-top: 20px; }
+.shelf-inline-details .book-facts { gap: 14px 22px; margin-top: 18px; }
+.shelf-inline-details .genre-list { margin-top: 16px; }
+.shelf-inline-details .synopsis-block { margin-top: 18px; }
+.shelf-inline-details .synopsis { font-size: 15px; line-height: 1.5; }
+.shelf-inline-details .edit-form { padding-top: 12px; }
+.shelf-inline-details .edit-heading .detail-script { margin-bottom: 17px; }
+.shelf-inline-details .edit-heading h2 { font-size: 30px; line-height: 1.4; }
+.shelf-inline-details .close-edit { min-width: 70px; text-align: right; }
+.shelf-inline-details .edit-grid { grid-template-columns: 1fr; }
+.shelf-inline-details .edit-wide { grid-column: auto; }
+.shelf-inline-details .more-actions > div { position: static; margin-top: 8px; }
+.book-details-top { display: flex; justify-content: flex-end; }
+.shelf-inline-details .book-details-top { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+.book-details-top button { border: 0; background: transparent; color: #8f8071; padding: 3px 0; font-size: 13px; }
+.book-details-top button:hover { color: var(--wine); }
 .shelf-nav { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px 0; color: #8e8073; }
 .shelf-nav button { border: 0; background: transparent; color: #5b4b42; padding: 0 5px; font-family: Georgia, serif; font-size: 25px; line-height: 1; }
 .shelf-nav span { font-size: 12px; letter-spacing: .1em; }
@@ -193,10 +215,14 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
   .shelf-tools { flex-wrap: wrap; gap: 6px; }
   .shelf-search input { width: 130px; }
   .shelf-tools-right { gap: 12px; margin-left: auto; }
-  .shelf-stage { min-height: 290px; }
-  .shelf-row { min-height: 278px; gap: 5px; padding: 22px 14px 12px; }
-  .spine-title { font-size: 13px; }
+  .shelf-stage { min-height: 315px; }
+  .shelf-row { min-height: 305px; gap: 1px; padding: 26px 28px 12px; }
+  .spine-title { font-size: 14px; }
   .spine-author { font-size: 9px; }
+  .shelf-inline-details { width: min(250px, 58vw); height: 330px; margin: 0 16px 0 12px; }
+  .shelf-inline-details + .shelf-book { margin-left: 30px; }
+  .shelf-inline-details .detail-heading h2 { font-size: 28px; }
+  .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }
   .book-details { padding-top: 35px; }
   .detail-heading { align-items: start; flex-direction: column; gap: 20px; }
