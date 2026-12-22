@@ -116,6 +116,24 @@ class AutomaticLookupTests(unittest.TestCase):
             row = db.execute("SELECT title, lookup_status FROM books WHERE id = 'existing'").fetchone()
         self.assertEqual(row, ("Already saved", "idle"))
 
+    def test_existing_book_can_fill_missing_description_without_replacing_edits(self):
+        book, _tasks = self.add_book()
+        main.update_book(book["id"], main.BookUpdate(metadata_source="Open Library", metadata_id="/works/OL123W"))
+        with patch.object(main, "open_library_description", return_value="A description."):
+            saved = main.fill_saved_description(book["id"])
+        self.assertEqual(saved["synopsis"], "A description.")
+
+        main.update_book(book["id"], main.BookUpdate(synopsis="My description."))
+        with patch.object(main, "open_library_description", return_value="A different description."):
+            saved = main.fill_saved_description(book["id"])
+        self.assertEqual(saved["synopsis"], "My description.")
+
+    def test_spine_image_is_saved_without_changing_the_cover(self):
+        book, _tasks = self.add_book()
+        saved = main.update_book(book["id"], main.BookUpdate(spine_image="https://example.org/spine.jpg"))
+        self.assertEqual(saved["spine_image"], "https://example.org/spine.jpg")
+        self.assertIsNone(saved["cover_url"])
+
 
 if __name__ == "__main__":
     unittest.main()

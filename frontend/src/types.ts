@@ -14,6 +14,7 @@ export type Book = {
   genre_tags: string[]
   genre_source: 'manual' | 'catalog' | 'ai'
   cover_url: string | null
+  spine_image: string | null
   isbn: string | null
   metadata_source: string | null
   metadata_id: string | null

@@ -1,73 +1,108 @@
-import { Canvas, useFrame } from '@react-three/fiber'
-import { useEffect, useRef, useState, type WheelEvent } from 'react'
-import { MathUtils, TextureLoader } from 'three'
-import type { Mesh, Texture } from 'three'
+import { MathUtils } from 'three'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, WheelEvent } from 'react'
 import type { Book } from './types'
 
-const colors = ['#a7563d', '#68704d', '#7b3341', '#c28b56', '#6e4e69', '#4e6a68', '#d29a7d']
+const palettes = [
+  { cover: '#6b3542', ink: '#f8ead6', accent: '#d6ae87' },
+  { cover: '#52674c', ink: '#f7f1df', accent: '#d1ba83' },
+  { cover: '#c36b4b', ink: '#fff4e7', accent: '#f1d1ad' },
+  { cover: '#293e51', ink: '#f7efdc', accent: '#c5a773' },
+  { cover: '#d0b37c', ink: '#3d342c', accent: '#725b43' },
+  { cover: '#7e545e', ink: '#fff1e7', accent: '#e9c4b1' },
+  { cover: '#4c5952', ink: '#f6f0de', accent: '#e0c5a0' },
+  { cover: '#b88b87', ink: '#342725', accent: '#f3dad1' },
+]
 
-function BookObject({ book, offset, selected, onSelect }: {
+function numberFor(value: string) {
+  return [...value].reduce((result, char) => ((result * 31) + char.charCodeAt(0)) >>> 0, 7)
+}
+
+function ShelfBook({ book, selected, compact, reducedMotion, onSelect }: {
   book: Book
-  offset: number
   selected: boolean
+  compact: boolean
+  reducedMotion: boolean
   onSelect: () => void
 }) {
-  const group = useRef<Mesh>(null!)
-  const [cover, setCover] = useState<Texture | null>(null)
-  const [reduceMotion, setReduceMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const color = colors[Math.abs(book.id.split('').reduce((sum, char) => sum + char.charCodeAt(0), 0)) % colors.length]
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const progress = useRef(selected ? 1 : 0)
+  const [brokenSpine, setBrokenSpine] = useState(false)
+  const [brokenCover, setBrokenCover] = useState(false)
+  const number = numberFor(book.id)
+  const palette = palettes[number % palettes.length]
+  const height = (compact ? 228 : 290) + (number % (compact ? 28 : 45))
+  const spineWidth = Math.round(MathUtils.clamp((compact ? 46 : 57) + (book.page_count ?? 260) / 30, compact ? 50 : 62, compact ? 66 : 82))
+  const coverWidth = Math.round(height * 0.67)
+
+  useEffect(() => setBrokenSpine(false), [book.spine_image])
+  useEffect(() => setBrokenCover(false), [book.cover_url])
 
   useEffect(() => {
-    if (!book.cover_url) {
-      setCover(null)
-      return
+    const element = buttonRef.current
+    if (!element) return
+    let frame = 0
+    let previous = 0
+    const target = selected ? 1 : 0
+    const draw = (time: number) => {
+      const delta = previous ? Math.min((time - previous) / 1000, 0.05) : 1 / 60
+      previous = time
+      progress.current = reducedMotion ? target : MathUtils.damp(progress.current, target, 11, delta)
+      if (Math.abs(progress.current - target) < 0.002) progress.current = target
+      const value = progress.current
+      element.style.width = `${MathUtils.lerp(spineWidth, coverWidth, value)}px`
+      element.style.setProperty('--spine-angle', `${-90 * value}deg`)
+      element.style.setProperty('--cover-angle', `${75 * (1 - value)}deg`)
+      element.style.setProperty('--cover-opacity', `${MathUtils.clamp((value - 0.2) / 0.6, 0, 1)}`)
+      element.style.setProperty('--lift', `${-10 * value}px`)
+      if (value !== target) frame = requestAnimationFrame(draw)
     }
-    const loader = new TextureLoader()
-    loader.setCrossOrigin('anonymous')
-    loader.load(book.cover_url, setCover, undefined, () => setCover(null))
-  }, [book.cover_url])
+    frame = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(frame)
+  }, [selected, reducedMotion, spineWidth, coverWidth])
 
-  useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const updatePreference = () => setReduceMotion(preference.matches)
-    preference.addEventListener('change', updatePreference)
-    return () => preference.removeEventListener('change', updatePreference)
-  }, [])
-
-  useFrame((_, delta) => {
-    if (!group.current) return
-    const targetX = offset * 0.39
-    const targetZ = selected ? 0.7 : 0
-    if (reduceMotion) {
-      group.current.position.set(targetX, 0, targetZ)
-      group.current.rotation.y = selected ? 0 : Math.PI / 2
-      group.current.scale.setScalar(selected ? 1.08 : 0.88)
-      return
-    }
-    group.current.position.x = MathUtils.damp(group.current.position.x, targetX, 8, delta)
-    group.current.position.z = MathUtils.damp(group.current.position.z, targetZ, 8, delta)
-    group.current.rotation.y = MathUtils.damp(group.current.rotation.y, selected ? 0 : Math.PI / 2, 9, delta)
-    const scale = selected ? 1.08 : 0.88
-    group.current.scale.setScalar(MathUtils.damp(group.current.scale.x, scale, 8, delta))
-  })
+  const styles = {
+    '--spine-width': `${spineWidth}px`,
+    '--cover-width': `${coverWidth}px`,
+    '--book-height': `${height}px`,
+    '--book-color': palette.cover,
+    '--book-ink': palette.ink,
+    '--book-accent': palette.accent,
+    width: `${selected ? coverWidth : spineWidth}px`,
+  } as CSSProperties
 
   return (
-    <mesh
-      ref={group}
-      position={[offset * 0.39, 0, 0]}
-      onClick={(event) => { event.stopPropagation(); onSelect() }}
-      onPointerOver={(event) => { event.stopPropagation(); document.body.style.cursor = 'pointer' }}
-      onPointerOut={() => { document.body.style.cursor = 'default' }}
+    <button
+      ref={buttonRef}
+      type="button"
+      className={`shelf-book${selected ? ' selected' : ''}`}
+      style={styles}
+      onClick={onSelect}
+      aria-label={`${book.title}${book.authors.length ? ` by ${book.authors.join(', ')}` : ''}`}
+      aria-pressed={selected}
+      title={book.title}
+      data-book-id={book.id}
     >
-      <boxGeometry args={[0.78, 1.9, 0.2]} />
-      <meshStandardMaterial color={color} roughness={0.72} />
-      {selected && cover && (
-        <mesh position={[0, 0, 0.106]}>
-          <planeGeometry args={[0.75, 1.87]} />
-          <meshBasicMaterial map={cover} />
-        </mesh>
-      )}
-    </mesh>
+      <span className="spine-face" aria-hidden="true">
+        {book.spine_image && !brokenSpine ? (
+          <img src={book.spine_image} alt="" onError={() => setBrokenSpine(true)} />
+        ) : (
+          <>
+            <span className="spine-ornament">✳</span>
+            <span className="spine-title">{book.title}</span>
+            <span className="spine-author">{book.authors[0] || 'TBR SHELF'}</span>
+            <span className="spine-rule" />
+          </>
+        )}
+      </span>
+      <span className="cover-face" aria-hidden="true">
+        {book.cover_url && !brokenCover ? (
+          <img src={book.cover_url} alt="" onError={() => setBrokenCover(true)} />
+        ) : (
+          <span className="cover-fallback"><span>✳</span><strong>{book.title}</strong><small>{book.authors[0] || 'A story for later'}</small></span>
+        )}
+      </span>
+    </button>
   )
 }
 
@@ -77,45 +112,48 @@ export default function BookShelf3D({ books, selectedId, onSelect, onStep }: {
   onSelect: (book: Book) => void
   onStep: (direction: number) => void
 }) {
+  const scrollRef = useRef<HTMLDivElement>(null)
   const lastWheelAt = useRef(0)
-  const selectedIndex = Math.max(0, books.findIndex((book) => book.id === selectedId))
-  const visible = books
-    .map((book, index) => ({ book, index, offset: index - selectedIndex }))
-    .filter((item) => Math.abs(item.offset) <= 5)
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 600px)').matches)
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
 
-  if (books.length === 0) return null
+  useEffect(() => {
+    const size = window.matchMedia('(max-width: 600px)')
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => { setCompact(size.matches); setReducedMotion(motion.matches) }
+    size.addEventListener('change', update)
+    motion.addEventListener('change', update)
+    return () => { size.removeEventListener('change', update); motion.removeEventListener('change', update) }
+  }, [])
+
+  useEffect(() => {
+    const container = scrollRef.current
+    if (!container || !selectedId) return
+    const item = Array.from(container.querySelectorAll<HTMLButtonElement>('[data-book-id]'))
+      .find((element) => element.dataset.bookId === selectedId)
+    if (!item) return
+    const timer = window.setTimeout(() => {
+      const itemCenter = item.offsetLeft + item.offsetWidth / 2
+      container.scrollTo({ left: itemCenter - container.clientWidth / 2, behavior: reducedMotion ? 'instant' : 'smooth' })
+    }, reducedMotion ? 0 : 260)
+    return () => window.clearTimeout(timer)
+  }, [selectedId, reducedMotion, books.length])
 
   function handleWheel(event: WheelEvent<HTMLDivElement>) {
-    if (Math.abs(event.deltaY) < 18) return
+    if (Math.abs(event.deltaY) < 18 || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
     const now = Date.now()
-    if (now - lastWheelAt.current < 420) return
+    if (now - lastWheelAt.current < 450) return
     lastWheelAt.current = now
     onStep(event.deltaY > 0 ? 1 : -1)
   }
 
   return (
-    <div className="shelf-scene" aria-label="Interactive 3D bookshelf. Scroll here to move between books." onWheel={handleWheel}>
-      <Canvas camera={{ position: [0, 0, 7], fov: 36 }} dpr={[1, 1.5]} fallback={<div className="scene-fallback">Use the book list below to browse your shelf.</div>}>
-        <ambientLight intensity={1.5} />
-        <directionalLight position={[-3, 5, 7]} intensity={2.2} />
-        <mesh position={[0, -1.05, -0.2]}>
-          <boxGeometry args={[9.4, 0.12, 0.65]} />
-          <meshStandardMaterial color="#72513c" roughness={0.85} />
-        </mesh>
-        <mesh position={[0, 1.05, -0.2]}>
-          <boxGeometry args={[9.4, 0.12, 0.65]} />
-          <meshStandardMaterial color="#72513c" roughness={0.85} />
-        </mesh>
-        {visible.map(({ book, offset }) => (
-          <BookObject
-            key={book.id}
-            book={book}
-            offset={offset}
-            selected={book.id === selectedId}
-            onSelect={() => onSelect(book)}
-          />
+    <div ref={scrollRef} className="shelf-scroller" onWheel={handleWheel} aria-label="Books on your shelf">
+      <div className="shelf-row">
+        {books.map((book) => (
+          <ShelfBook key={book.id} book={book} selected={book.id === selectedId} compact={compact} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} />
         ))}
-      </Canvas>
+      </div>
     </div>
   )
 }

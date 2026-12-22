@@ -44,10 +44,10 @@ The MVP must let the user:
 
 ### Main shelf
 
-- Header: app name, compact **Add a book** title field, and the hidden **Read books** control. Pressing Enter adds a minimal record to the active format immediately.
-- Format navigation: **Physical**, **Audiobooks**, **ePubs**. Show the active section and its book count.
-- Shelf stage: a horizontal row of spines with one selected book pulled forward.
-- Detail area: cover, synopsis, title, author, year, page count or audiobook runtime, and three genre chips.
+- Header: a Wisteria Tale logo, large centered **TBR Shelf** title, compact title field with a format selector, and a quiet **Read shelf** control.
+- Format navigation: **All**, **Physical**, **ePub**, and **Audiobook**. All shows the complete TBR collection in one row.
+- Shelf stage: a horizontal row of every visible spine with the selected book pulled forward to show its cover. Use typographic spines unless the user supplies a spine image.
+- Detail area: synopsis, title, author, year, page count or audiobook runtime, and available genre chips beneath the shelf.
 - View controls: sort by recently added, title, author, or publication year; switch to a simple list view.
 
 ### Hidden Read shelf
@@ -79,7 +79,7 @@ After a title is added, show a non-blocking duplicate note if the same title and
 
 ### Smaller screens and motion preferences
 
-- On mobile, keep the selected cover and detail panel visible with a horizontally scrollable strip of book titles. A tap selects a book; the add button remains easy to reach.
+- On mobile, keep the same horizontally scrollable row of spines and selected cover. A tap selects a book; the add button remains easy to reach.
 - Respect reduced-motion settings. Replace the rotation with a simple selected-book highlight and crossfade.
 - Include a list view so the core experience does not depend on 3D rendering, precise pointer gestures, or animation.
 
@@ -135,6 +135,7 @@ The interaction reference is [Otium Library](https://otium-library.com/): its si
 | `genre_tags` | No | Three AI-suggested or manually selected labels |
 | `genre_source` | Yes | `ai`, `catalog`, or `manual` |
 | `cover_url` | No | Use a local placeholder if missing or unavailable |
+| `spine_image` | No | User-supplied direct image link or a locally stored photo |
 | `isbn` | No | Useful for identifying the selected edition |
 | `metadata_source`, `metadata_id` | No | Provider name and provider record ID |
 | `added_at`, `updated_at` | Yes | Timestamps for sorting and local backup |
@@ -143,7 +144,7 @@ The interaction reference is [Otium Library](https://otium-library.com/): its si
 
 Use a book-catalog API for bibliographic facts and cover links. Google Books documents title, authors, publication date, description, page count, categories, ISBN identifiers, and available cover image links in its Volume resource ([Google Books Volume reference](https://developers.google.com/books/docs/v1/reference/volumes)). Open Library can serve as a fallback for search and cover information, but describes its APIs as low-volume, human-facing services and asks applications to cache responses and identify themselves ([Open Library API guidance](https://openlibrary.org/developers/api), [Search API](https://openlibrary.org/dev/docs/api/search?v=1)).
 
-The user adds the title first. Query Google Books and Open Library in the background and fill the saved record when there is a close title match. A result can supply authors, year, synopsis, page count, genres, ISBN, and cover. Show lookup progress, allow the user to choose another match, and keep the record when no confident match or connection is available. Save a metadata snapshot and provider identifiers so the shelf still renders if a later lookup is slow or a cover URL stops working.
+The user adds the title first. Query Google Books and Open Library in the background and fill the saved record when there is a close title match. A result can supply authors, year, synopsis, page count, genres, ISBN, and cover. When an existing Open Library match has no synopsis, try its work description when the book is selected, preserving user edits. Show lookup progress, allow the user to choose another match, and keep the record when no confident match or connection is available. Save a metadata snapshot and provider identifiers so the shelf still renders if a later lookup is slow or a cover URL stops working.
 
 Use the OpenAI API only for optional genre suggestions. Pass the selected title, author, source categories, and short synopsis; request exactly three short labels in a structured response. Keep those labels editable. Never use the model to fill missing publication facts or present an AI-written synopsis as a publisher description.
 
@@ -151,8 +152,8 @@ Use the OpenAI API only for optional genre suggestions. Pass the selected title,
 
 - **Mood:** A personal, collected library with a warm vintage/editorial feel. The local inspiration folder contains book-spine, selected-book, cozy shelf, color, and typography references. The images and supplied font files stay local and are not included in the public GitHub repository.
 - **Palette:** Warm paper/cream background; ink or deep plum text; olive and muted green; rust/clay; burgundy; a small dusty pink accent. Keep contrast high for body text and controls.
-- **Typography:** Use the supplied `Abegnale.otf` for expressive display headings and `Wisteria Tale.otf` sparingly as an accent. Use a readable system or text face for paragraphs, forms, and metadata. Confirm font legibility at small sizes during implementation.
-- **Shelf styling:** Let cover art provide most of the color. Spines may use sampled or curated colors, but labels must remain readable and spine text should not be the only way to identify a book.
+- **Typography:** Use `Lovers in New York` for main titles, `Jessie Buckley` for body text, and `Wisteria Tale` for the logo and highlighted phrases. Include readable fallback fonts.
+- **Shelf styling:** Use a clean horizontal row of typographic spines and the selected front cover. Offer a search link and an optional image upload or URL for a real spine; do not treat a crop of the front cover as a spine.
 - **Illustration:** Small hand-drawn or bookish details can warm up empty states. Keep the shelf and cover reveal as the main visual focus.
 
 ## Suggested technical plan
@@ -160,7 +161,7 @@ Use the OpenAI API only for optional genre suggestions. Pass the selected title,
 - **Frontend:** React with Vite and TypeScript, styled with Tailwind CSS. Use semantic HTML and normal CSS for the search, detail panel, forms, and responsive layout. TypeScript is preferable to plain JavaScript for the API and animation state, while the built site still runs as standard browser JavaScript.
 - **Backend:** Python with FastAPI for metadata search, persistence, and genre suggestions. React is the frontend; FastAPI is the backend. Keep provider adapters separate so a source can be swapped or disabled.
 - **Storage:** SQLite on the user’s computer for the local MVP. Keep the database out of source control and document how to back it up. Add a migration path if the app later needs multi-device access or hosting.
-- **3D animation:** Use Three.js through React Three Fiber (`@react-three/fiber`), which integrates Three.js scenes with React components. Keep the book browsing controls and all text in accessible HTML; use the 3D scene for the spine, cover, and transition only. Include a non-WebGL fallback.
+- **3D animation:** Use Three.js interpolation and CSS 3D transforms for the spine-to-cover motion. Keep every book and browsing control in accessible HTML so the shelf works without WebGL.
 - **AI:** Call the OpenAI API from the backend with structured output and a narrow genre-label task.
 - **Images:** Load cover thumbnails lazily, preserve the provider URL/attribution, and show a consistent placeholder on failure. Confirm provider terms before making the app public.
 - **Security:** Keep API keys in server-side environment variables. Add authentication before exposing the personal database on a public URL.

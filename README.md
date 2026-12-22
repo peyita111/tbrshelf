@@ -1,13 +1,14 @@
 # TBR Shelf
 
-A private bookshelf app for managing books across Physical, Audiobooks, and ePubs. The initial scaffold uses React, TypeScript, Tailwind CSS, Three.js via React Three Fiber, Python/FastAPI, and a local SQLite database.
+A private bookshelf app for managing books across Physical, Audiobooks, and ePubs. It uses React, TypeScript, Tailwind CSS, Three.js for shelf motion, Python/FastAPI, and a local SQLite database.
 
 ## Current status
 
 - The PRD is in [`PRD.md`](PRD.md).
 - The frontend and API scaffold live in `frontend/` and `backend/`.
 - Book records are stored locally in `backend/data/bookshelf.sqlite3`.
-- Quick add saves the title to the active format immediately, then looks up a matching cover and book details in the background.
+- Quick add saves the title to the chosen format immediately, then looks up a matching cover and book details in the background.
+- All formats can appear together in one row, or be filtered by format. The default spines use the book title and author; a spine image can be uploaded or linked from Edit details.
 - The project is developed locally, with GitHub as its code repository.
 
 ## Run locally
@@ -40,4 +41,4 @@ Catalog lookup uses Google Books and Open Library. A title and any available mat
 
 The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code and product requirements. The local database, environment files, supplied fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
 
-The interface uses the supplied fonts when they are available in `frontend/public/fonts/`. On a fresh checkout, add `Abegnale.otf` and `Wisteria Tale.otf` to that folder to use them; otherwise the interface uses its fallback fonts.
+The interface uses the supplied fonts when they are available in `frontend/public/fonts/`. On a fresh checkout, add `Jessie Buckley.otf`, `Wisteria Tale.otf`, `Lovers in New York.otf`, and `Lovers in New York - Bold.otf` to that folder to use them; otherwise the interface uses its fallback fonts.

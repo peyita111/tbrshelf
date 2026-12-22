@@ -55,6 +55,7 @@ class BookUpdate(BaseModel):
     genre_tags: Optional[List[str]] = None
     genre_source: Optional[GenreSource] = None
     cover_url: Optional[str] = None
+    spine_image: Optional[str] = Field(default=None, max_length=2_000_000)
     status: Optional[BookStatus] = None
     format: Optional[BookFormat] = None
     isbn: Optional[str] = None
@@ -93,6 +94,7 @@ def initialize_db():
                 genre_tags TEXT NOT NULL DEFAULT '[]',
                 genre_source TEXT NOT NULL DEFAULT 'manual',
                 cover_url TEXT,
+                spine_image TEXT,
                 isbn TEXT,
                 metadata_source TEXT,
                 metadata_id TEXT,
@@ -104,6 +106,8 @@ def initialize_db():
         columns = {row["name"] for row in db.execute("PRAGMA table_info(books)")}
         if "lookup_status" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN lookup_status TEXT NOT NULL DEFAULT 'idle'")
+        if "spine_image" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN spine_image TEXT")
 
 
 def now_iso():
@@ -370,6 +374,30 @@ def open_library_description(work_id):
         return None
     data = fetch_json("https://openlibrary.org" + work_id + ".json")
     return plain_description(data.get("description"))
+
+
+@app.post("/api/books/{book_id}/fill-description")
+def fill_saved_description(book_id: str):
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    book = to_book(row)
+    if book["synopsis"] or book["metadata_source"] != "Open Library" or book["lookup_status"] not in ("idle", "found"):
+        return book
+    try:
+        synopsis = open_library_description(book["metadata_id"])
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        synopsis = None
+    if synopsis:
+        with connect_db() as db:
+            db.execute(
+                """UPDATE books SET synopsis = ?, updated_at = ?
+                    WHERE id = ? AND metadata_source = 'Open Library' AND metadata_id = ?
+                    AND lookup_status IN ('idle', 'found') AND (synopsis IS NULL OR synopsis = '')""",
+                (synopsis, now_iso(), book_id, book["metadata_id"]),
+            )
+    return get_book(book_id)
 
 
 @app.get("/api/catalog/description")
