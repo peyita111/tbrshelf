@@ -6,9 +6,9 @@
 
 ## Product summary
 
-TBR Shelf is a private, local home for books the user plans to read. The user types a title into a quick-add field and immediately adds it to one of three sections: **Physical**, **Audiobooks**, or **ePubs**. They can add metadata and a cover later. A scroll selects a book, pulls its spine forward, and turns it to show the cover. Selecting a book reveals its synopsis, bibliographic details, and three editable genre suggestions. Read books move to a quieter, hidden shelf that stays out of the main TBR view.
+TBR Shelf is a private, local home for books the user plans to read. The user types a title into a quick-add field and immediately adds it to one of three sections: **Physical**, **Audiobooks**, or **ePubs**. The app looks up a matching cover and available details automatically. A scroll selects a book, pulls its spine forward, and turns it to show the cover. Selecting a book reveals its synopsis, bibliographic details, and three editable genre suggestions. Read books move to a quieter, hidden shelf that stays out of the main TBR view.
 
-The main add action is a compact title field in the header. The user types a title and presses Enter to add it immediately to the currently selected format. They can match a catalog record and add details afterward.
+The main add action is a compact title field in the header. The user types a title and presses Enter to add it immediately to the currently selected format. A background catalog lookup fills available details; the user can choose a different match or edit them afterward.
 
 The experience should feel like browsing a personal collection, while everyday tasks such as finding, adding, correcting, and moving books remain quick and clear.
 
@@ -19,7 +19,7 @@ Book titles and reading plans are spread across notes, retailers, and memory. TB
 The MVP must let the user:
 
 - Keep physical books, audiobooks, and ePubs in separate sections.
-- Add a title immediately from the active format’s quick-add field, then enrich its metadata later.
+- Add a title immediately from the active format’s quick-add field and automatically look up its cover and metadata.
 - Correct metadata and add a book manually when lookup is incomplete.
 - Browse books with a 3D spine-to-cover animation and a usable non-animated fallback.
 - See the synopsis, title, author, publication year, page count when applicable, and three genre labels.
@@ -56,7 +56,7 @@ Read books are excluded from the three default TBR sections. A small **Read book
 
 ### Add book dialog
 
-The **Add a book** field is visible at the top of every shelf. It adds the title immediately when the user presses Enter. After saving, the app can offer catalog matches in a small enrichment panel. Selecting a match fills available metadata while keeping the saved title and format intact. It contains:
+The **Add a book** field is visible at the top of every shelf. It adds the title immediately when the user presses Enter and starts an automatic lookup. The user can choose a different catalog match afterward. Selecting a match fills available metadata while keeping the saved title and format intact. The matching flow includes:
 
 1. Search results with cover thumbnail, title, author, year, and publisher where available.
 2. A selected-result preview with editable metadata.
@@ -98,9 +98,9 @@ The interaction reference is [Otium Library](https://otium-library.com/): its si
 
 ### Metadata lookup and book details
 
-- **FR-7:** Pressing Enter in the quick-add field immediately creates a book record using the title and active format. After creation, the user can search by title, author, or ISBN and choose an optional metadata match to enrich the record.
+- **FR-7:** Pressing Enter in the quick-add field immediately creates a book record using the title and active format. The app automatically searches for a close catalog match and fills available details. The user can choose another match or edit the record.
 - **FR-8:** Imported fields include title, author or authors, publication year/date, synopsis, page count, categories/subjects, cover URL, ISBN when available, and source/provider ID.
-- **FR-9:** Never refresh a saved book in the background. Apply catalog metadata only after the user chooses a result; keep manual edits until the user chooses another result.
+- **FR-9:** Look up a newly added title once in the background. Never overwrite a user edit or a manually chosen match with a late lookup result.
 - **FR-10:** Show **Not available** or omit a field when no trustworthy value exists. Do not show a fabricated page count or publication year.
 - **FR-11:** Display page count for print and ePub books when available. For audiobooks, show runtime if the provider returns it; otherwise omit both rather than imply the page count describes the audio edition.
 - **FR-12:** Show a placeholder cover when no usable cover URL is returned or the image fails to load.
@@ -143,7 +143,7 @@ The interaction reference is [Otium Library](https://otium-library.com/): its si
 
 Use a book-catalog API for bibliographic facts and cover links. Google Books documents title, authors, publication date, description, page count, categories, ISBN identifiers, and available cover image links in its Volume resource ([Google Books Volume reference](https://developers.google.com/books/docs/v1/reference/volumes)). Open Library can serve as a fallback for search and cover information, but describes its APIs as low-volume, human-facing services and asks applications to cache responses and identify themselves ([Open Library API guidance](https://openlibrary.org/developers/api), [Search API](https://openlibrary.org/dev/docs/api/search?v=1)).
 
-The user adds the title first. When they choose **Find cover & details**, query Google Books and Open Library and show candidate editions to enrich the saved record. A selected result can fill authors, year, synopsis, page count, genres, ISBN, and cover. Save a small metadata snapshot and provider identifiers so the shelf still renders if a later lookup is slow or a cover URL stops working.
+The user adds the title first. Query Google Books and Open Library in the background and fill the saved record when there is a close title match. A result can supply authors, year, synopsis, page count, genres, ISBN, and cover. Show lookup progress, allow the user to choose another match, and keep the record when no confident match or connection is available. Save a metadata snapshot and provider identifiers so the shelf still renders if a later lookup is slow or a cover URL stops working.
 
 Use the OpenAI API only for optional genre suggestions. Pass the selected title, author, source categories, and short synopsis; request exactly three short labels in a structured response. Keep those labels editable. Never use the model to fill missing publication facts or present an AI-written synopsis as a publisher description.
 

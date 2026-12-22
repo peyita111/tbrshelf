@@ -96,11 +96,13 @@ h1 { max-width: 760px; margin: 0; color: #352822; font-family: "Abegnale", Georg
 .genre-list { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: 1.25rem; }
 .genre-list span { border: 1px solid #dbcab1; border-radius: 999px; color: #784638; padding: .35rem .7rem; font-family: Arial, sans-serif; font-size: .68rem; }
 .synopsis { margin: 1.25rem 0; color: #5f5146; font-size: .93rem; line-height: 1.65; white-space: pre-wrap; }
+.lookup-note { margin: 1rem 0 0; color: #86604a; font-family: Arial, sans-serif; font-size: .74rem; line-height: 1.5; }
 .source-note { margin: -.7rem 0 1rem; color: #9a8a78; font-family: Arial, sans-serif; font-size: .61rem; }
 .detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; border-top: 1px solid #eadfce; padding-top: 1rem; }
 .primary-button { font-family: Arial, sans-serif; font-size: .76rem; }
 .text-button, .delete-button { border: 0; background: transparent; color: #736459; font-family: Arial, sans-serif; font-size: .72rem; }
 .text-button:hover { color: #793746; text-decoration: underline; }
+.text-button:disabled, .primary-button:disabled { cursor: default; opacity: .5; transform: none; }
 .delete-button { margin-left: auto; color: #a05b4a; }
 .delete-button:hover { text-decoration: underline; }
 .status-message { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-left: 3px solid #9e553d; border-radius: 4px; background: #f7e8d5; color: #6a4232; padding: .65rem .85rem; font-family: Arial, sans-serif; font-size: .76rem; }

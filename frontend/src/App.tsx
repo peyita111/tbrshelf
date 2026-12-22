@@ -52,6 +52,34 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [])
 
+  const pendingLookupIds = books
+    .filter((book) => book.lookup_status === 'pending')
+    .map((book) => book.id)
+    .sort()
+    .join(',')
+
+  useEffect(() => {
+    if (!pendingLookupIds) return
+    let cancelled = false
+    let inFlight = false
+    const refreshPending = async () => {
+      if (inFlight) return
+      inFlight = true
+      const responses = await Promise.allSettled(pendingLookupIds.split(',').map((id) => api.book(id)))
+      if (!cancelled) {
+        const latest = responses.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])
+        setBooks((current) => current.map((book) => {
+          const updated = latest.find((item) => item.id === book.id)
+          return updated && updated.updated_at >= book.updated_at ? updated : book
+        }))
+      }
+      inFlight = false
+    }
+    void refreshPending()
+    const timer = window.setInterval(() => void refreshPending(), 1200)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [pendingLookupIds])
+
   const visibleBooks = useMemo(() => {
     const query = shelfQuery.trim().toLocaleLowerCase()
     const matching = books.filter((book) =>
@@ -114,6 +142,8 @@ export default function App() {
       setSelectedId(created.id)
       setTitle('')
       setShowRead(false)
+      setShelfQuery('')
+      setEditing(false)
       setMatches([])
       if (alreadySaved) setError('A book with this title is already in this section. I added another entry anyway.')
     } catch (reason) {
@@ -175,12 +205,21 @@ export default function App() {
 
   async function applyMatch(match: CatalogMatch) {
     if (!selectedBook) return
+    setSearching(true)
     try {
+      let synopsis = match.synopsis
+      if (!synopsis && match.provider === 'Open Library' && match.provider_id) {
+        try {
+          synopsis = (await api.catalogDescription(match.provider_id)).synopsis
+        } catch {
+          // The rest of the selected catalog record can still be saved.
+        }
+      }
       const updated = await api.updateBook(selectedBook.id, {
         authors: match.authors,
         published_date: match.published_date,
         page_count: match.page_count,
-        synopsis: match.synopsis,
+        synopsis,
         genre_tags: match.categories.slice(0, 3),
         genre_source: 'catalog',
         cover_url: match.cover_url,
@@ -192,6 +231,8 @@ export default function App() {
       setMatches([])
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Book details could not be added.')
+    } finally {
+      setSearching(false)
     }
   }
 
@@ -252,7 +293,7 @@ export default function App() {
               {saving ? 'Adding…' : 'Add'}
             </button>
           </form>
-          <p className="quick-add-hint">Press Enter to add it now. Details can come later.</p>
+          <p className="quick-add-hint">Press Enter to add it. We’ll look for its cover and details.</p>
         </div>
         <button className={`archive-button ${showRead ? 'archive-button-active' : ''}`} onClick={() => { setShowRead((value) => !value); setMatches([]); setEditing(false) }}>
           {showRead ? '← Back to TBR' : `Read shelf · ${books.filter((book) => book.status === 'read').length}`}
@@ -343,14 +384,17 @@ export default function App() {
                       <label className="status-select-label">Status<select value={selectedBook.status} onChange={(event) => void changeStatus(event.target.value as BookStatus)}><option value="to_read">To read</option><option value="reading">Reading</option><option value="read">Read</option></select></label>
                     </div>
                   </div>
+                  {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
+                  {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
+                  {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
                   {selectedBook.genre_tags.length > 0 && <><p className="genre-caption">{selectedBook.genre_source === 'ai' ? 'AI-suggested genres' : selectedBook.genre_source === 'catalog' ? 'Catalog genres' : 'Genres'}</p><div className="genre-list">{selectedBook.genre_tags.slice(0, 3).map((genre) => <span key={genre}>{genre}</span>)}</div></>}
-                  <p className="synopsis">{selectedBook.synopsis || 'Add the synopsis when you are ready, or search a book catalog to find matching details.'}</p>
-                  {selectedBook.metadata_source && <p className="source-note">Book details from {selectedBook.metadata_source}</p>}
-                  {matches.length > 0 && <div className="match-list"><p className="eyebrow">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)}><strong>{match.title}</strong><span>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)}</span><small>{match.provider}</small></button>)}</div>}
+                  <p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' ? 'Looking for a synopsis…' : 'Add the synopsis when you are ready, or search a book catalog to find matching details.')}</p>
+                  {selectedBook.metadata_source && <p className="source-note">Book details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
+                  {matches.length > 0 && <div className="match-list"><p className="eyebrow">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}><strong>{match.title}</strong><span>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)}</span><small>{match.provider}</small></button>)}</div>}
                   <div className="detail-actions">
-                    <button className="primary-button" onClick={() => void findDetails()} disabled={searching}>{searching ? 'Searching…' : 'Find cover & details'}</button>
+                    <button className="primary-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find cover & details'}</button>
                     <button className="text-button" onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest 3 genres'}</button>
-                    <button className="text-button" onClick={() => startEditing(selectedBook)}>Edit</button>
+                    <button className="text-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit</button>
                     <button className="text-button" onClick={() => void toggleRead()}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark read'}</button>
                     <button className="delete-button" onClick={() => void removeBook()} aria-label={`Delete ${selectedBook.title}`}>Remove</button>
                   </div>

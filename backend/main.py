@@ -1,9 +1,15 @@
 import json
+import logging
 import os
+import re
 import sqlite3
+import unicodedata
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
+from html import unescape
 from pathlib import Path
 from typing import List, Literal, Optional
 from urllib.error import HTTPError, URLError
@@ -11,7 +17,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -90,10 +96,14 @@ def initialize_db():
                 isbn TEXT,
                 metadata_source TEXT,
                 metadata_id TEXT,
+                lookup_status TEXT NOT NULL DEFAULT 'idle',
                 added_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             )"""
         )
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(books)")}
+        if "lookup_status" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN lookup_status TEXT NOT NULL DEFAULT 'idle'")
 
 
 def now_iso():
@@ -110,6 +120,9 @@ def to_book(row):
 @app.on_event("startup")
 def startup():
     initialize_db()
+    # A restart interrupts any lookup that was running in the old process.
+    with connect_db() as db:
+        db.execute("UPDATE books SET lookup_status = 'unavailable' WHERE lookup_status = 'pending'")
 
 
 @app.get("/api/health")
@@ -125,7 +138,7 @@ def list_books():
 
 
 @app.post("/api/books", status_code=201)
-def create_book(payload: BookCreate):
+def create_book(payload: BookCreate, background_tasks: BackgroundTasks):
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=422, detail="Enter a book title.")
@@ -133,10 +146,20 @@ def create_book(payload: BookCreate):
     created_at = now_iso()
     with connect_db() as db:
         db.execute(
-            "INSERT INTO books (id, title, format, added_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO books (id, title, format, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, 'pending')",
             (book_id, title, payload.format, created_at, created_at),
         )
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    background_tasks.add_task(enrich_new_book, book_id, title)
+    return to_book(row)
+
+
+@app.get("/api/books/{book_id}")
+def get_book(book_id: str):
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Book not found.")
     return to_book(row)
 
 
@@ -151,6 +174,14 @@ def update_book(book_id: str, payload: BookUpdate):
     for field, value in updates.items():
         columns.append(field + " = ?")
         values.append(json.dumps(value) if field in json_fields else value)
+    metadata_fields = {
+        "title", "authors", "published_date", "page_count", "runtime_minutes", "synopsis",
+        "genre_tags", "genre_source", "cover_url", "isbn", "metadata_source", "metadata_id",
+    }
+    if metadata_fields.intersection(updates):
+        # A user edit or an explicitly selected catalog match wins over a pending lookup.
+        columns.append("lookup_status = ?")
+        values.append("found" if updates.get("metadata_source") else "edited")
     columns.append("updated_at = ?")
     values.extend([now_iso(), book_id])
     with connect_db() as db:
@@ -251,7 +282,7 @@ def suggest_genres(book_id: str):
     updated_at = now_iso()
     with connect_db() as db:
         db.execute(
-            "UPDATE books SET genre_tags = ?, genre_source = 'ai', updated_at = ? WHERE id = ?",
+            "UPDATE books SET genre_tags = ?, genre_source = 'ai', lookup_status = 'edited', updated_at = ? WHERE id = ?",
             (json.dumps(genres), updated_at, book_id),
         )
         updated = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
@@ -262,6 +293,16 @@ def fetch_json(url, user_agent="TBR-Shelf/0.1 (personal local bookshelf)"):
     request = Request(url, headers={"User-Agent": user_agent, "Accept": "application/json"})
     with urlopen(request, timeout=8) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def plain_description(value):
+    if isinstance(value, dict):
+        value = value.get("value")
+    if not isinstance(value, str):
+        return None
+    text = unescape(re.sub(r"<[^>]+>", " ", value))
+    text = re.sub(r"[ \t]+", " ", text).strip()
+    return text or None
 
 
 def google_books_search(query):
@@ -287,9 +328,9 @@ def google_books_search(query):
                 "authors": info.get("authors", []),
                 "published_date": info.get("publishedDate"),
                 "page_count": info.get("pageCount"),
-                "synopsis": info.get("description"),
+                "synopsis": plain_description(info.get("description")),
                 "categories": info.get("categories", []),
-                "cover_url": image_links.get("thumbnail") or image_links.get("smallThumbnail"),
+                "cover_url": (image_links.get("thumbnail") or image_links.get("smallThumbnail") or "").replace("http://", "https://", 1) or None,
                 "isbn": isbn,
             }
         )
@@ -324,6 +365,21 @@ def open_library_search(query):
     return results
 
 
+def open_library_description(work_id):
+    if not work_id or not re.fullmatch(r"/works/OL\d+W", work_id):
+        return None
+    data = fetch_json("https://openlibrary.org" + work_id + ".json")
+    return plain_description(data.get("description"))
+
+
+@app.get("/api/catalog/description")
+def catalog_description(work_id: str = Query(max_length=100)):
+    try:
+        return {"synopsis": open_library_description(work_id)}
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+        return {"synopsis": None}
+
+
 @app.get("/api/catalog/search")
 def search_catalog(q: str = Query(min_length=1, max_length=250)):
     query = q.strip()
@@ -331,11 +387,79 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
         return []
     results = []
     errors = []
-    for provider_search in (google_books_search, open_library_search):
-        try:
-            results.extend(provider_search(query))
-        except (HTTPError, URLError, TimeoutError, ValueError) as error:
-            errors.append(str(error))
-    if not results and errors:
+    successful_providers = 0
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(provider, query) for provider in (google_books_search, open_library_search)]
+        for future in futures:
+            try:
+                results.extend(future.result())
+                successful_providers += 1
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
+                errors.append(str(error))
+    if not successful_providers and errors:
         raise HTTPException(status_code=502, detail="Book catalogs are unavailable right now.")
     return results[:12]
+
+
+def normalized_title(value):
+    folded = unicodedata.normalize("NFKD", value or "").casefold()
+    return " ".join("".join(char if char.isalnum() else " " for char in folded if not unicodedata.combining(char)).split())
+
+
+def choose_catalog_match(title, matches):
+    target = normalized_title(title)
+    if not target:
+        return None
+    exact = [item for item in matches if normalized_title(item.get("title")) == target]
+    if exact:
+        # Prefer a useful exact result, preserving catalog relevance for ties.
+        return max(exact, key=lambda item: sum(bool(item.get(field)) for field in ("authors", "cover_url", "synopsis", "page_count")))
+    if len(target) < 8:
+        return None
+    close = [(SequenceMatcher(None, target, normalized_title(item.get("title"))).ratio(), item) for item in matches]
+    close = [item for ratio, item in close if ratio >= 0.93]
+    return close[0] if close else None
+
+
+def enrich_new_book(book_id, title):
+    with connect_db() as db:
+        row = db.execute("SELECT title, lookup_status FROM books WHERE id = ?", (book_id,)).fetchone()
+    if row is None or row["title"] != title or row["lookup_status"] != "pending":
+        return
+    try:
+        match = choose_catalog_match(title, search_catalog(title))
+        if not match:
+            status = "not_found"
+        else:
+            if match["provider"] == "Open Library" and not match.get("synopsis"):
+                try:
+                    match["synopsis"] = open_library_description(match.get("provider_id"))
+                except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+                    pass
+            status = "found"
+    except Exception:
+        logging.getLogger(__name__).exception("Automatic book lookup failed")
+        match = None
+        status = "unavailable"
+
+    with connect_db() as db:
+        if match:
+            # Apply only while the original book is still awaiting this lookup.
+            db.execute(
+                """UPDATE books SET authors = ?, published_date = ?, page_count = ?, synopsis = ?,
+                    genre_tags = ?, genre_source = 'catalog', cover_url = ?, isbn = ?,
+                    metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
+                    WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
+                (
+                    json.dumps(match.get("authors") or []), match.get("published_date"),
+                    match.get("page_count"), match.get("synopsis"),
+                    json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),
+                    match.get("isbn"), match.get("provider"), match.get("provider_id"),
+                    status, now_iso(), book_id, title,
+                ),
+            )
+        else:
+            db.execute(
+                "UPDATE books SET lookup_status = ?, updated_at = ? WHERE id = ? AND lookup_status = 'pending'",
+                (status, now_iso(), book_id),
+            )

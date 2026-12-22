@@ -17,6 +17,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   books: () => request<Book[]>('/api/books'),
+  book: (id: string) => request<Book>(`/api/books/${id}`),
   addBook: (title: string, format: BookFormat) =>
     request<Book>('/api/books', {
       method: 'POST',
@@ -30,6 +31,8 @@ export const api = {
   deleteBook: (id: string) => request<void>(`/api/books/${id}`, { method: 'DELETE' }),
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
+  catalogDescription: (workId: string) =>
+    request<{ synopsis: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
   suggestGenres: (id: string) =>
     request<Book>(`/api/books/${id}/suggest-genres`, { method: 'POST' }),
 }

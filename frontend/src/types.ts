@@ -17,6 +17,7 @@ export type Book = {
   isbn: string | null
   metadata_source: string | null
   metadata_id: string | null
+  lookup_status: 'idle' | 'pending' | 'found' | 'not_found' | 'unavailable' | 'edited'
   added_at: string
   updated_at: string
 }
