@@ -92,8 +92,8 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
 
 .shelf-stage { min-height: 420px; outline: 0; }
 .shelf-scroller { width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; overscroll-behavior-inline: contain; }
-.shelf-row { position: relative; display: flex; width: max-content; min-width: 100%; min-height: 410px; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid #d0c7bc; padding: 32px 42px 14px; }
-.shelf-book { position: relative; z-index: 1; display: block; width: var(--spine-width); height: var(--book-height); flex: 0 0 auto; overflow: visible; border: 0; background: transparent; padding: 0; transform: translateY(var(--lift, 0)) rotate(var(--lean, var(--base-lean, 0deg))); transform-origin: bottom center; perspective: 1100px; }
+.shelf-row { position: relative; display: flex; width: max-content; min-width: 100%; min-height: 410px; align-items: flex-end; justify-content: center; gap: 0; border-bottom: 1px solid #d0c7bc; padding: 32px 42px 14px; }
+.shelf-book { position: relative; z-index: 1; display: block; width: var(--spine-width); height: var(--book-height); flex: 0 0 auto; overflow: visible; border: 0; background: transparent; padding: 0; transform: translateY(calc(var(--lift, 0px) + var(--lean-rise, var(--base-rise, 0px)))) rotate(var(--lean, var(--base-lean, 0deg))); transform-origin: bottom center; perspective: 1100px; }
 .shelf-book.selected { z-index: 2; }
 .spine-face, .cover-face { position: absolute; bottom: 0; left: 0; display: flex; height: 100%; overflow: hidden; border-radius: 2px 3px 3px 2px; backface-visibility: hidden; box-shadow: 4px 8px 13px #33241b25, inset 3px 0 5px #ffffff1a, inset -3px 0 5px #0000001a; transform-origin: left center; }
 .spine-face { width: var(--spine-width); flex-direction: column; align-items: center; justify-content: space-between; border: 1px solid #0000001a; background: var(--book-color); color: var(--book-ink); padding: 11px 5px 10px; transform: rotateY(var(--spine-angle, 0deg)); }
@@ -215,7 +215,7 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
   .shelf-search input { width: 130px; }
   .shelf-tools-right { gap: 12px; margin-left: auto; }
   .shelf-stage { min-height: 315px; }
-  .shelf-row { min-height: 305px; gap: 1px; padding: 26px 28px 12px; }
+  .shelf-row { min-height: 305px; padding: 26px 28px 12px; }
   .spine-title { font-size: 14px; }
   .spine-author { font-size: 9px; }
   .shelf-inline-details { width: min(250px, 58vw); height: 330px; margin: 0 16px 0 12px; }

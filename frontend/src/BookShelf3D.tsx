@@ -1,8 +1,10 @@
 import { MathUtils } from 'three'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode, WheelEvent } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
+import { coverAngleFor, numberFor, shelfBookLayout, spacingBetween } from './shelfLayout'
+import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
 const palettes = [
@@ -16,17 +18,14 @@ const palettes = [
   { cover: '#b88b87', ink: '#342725', accent: '#f3dad1' },
 ]
 
-function numberFor(value: string) {
-  return [...value].reduce((result, char) => ((result * 31) + char.charCodeAt(0)) >>> 0, 7)
-}
-
-function ShelfBook({ book, index, selected, compact, reducedMotion, onSelect }: {
+function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect, onSettled }: {
   book: Book
-  index: number
+  layout: ShelfBookLayout
+  marginLeft?: number
   selected: boolean
-  compact: boolean
   reducedMotion: boolean
   onSelect: () => void
+  onSettled: (id: string) => void
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
   const progress = useRef(selected ? 1 : 0)
@@ -35,10 +34,7 @@ function ShelfBook({ book, index, selected, compact, reducedMotion, onSelect }: 
   const [coverPalette, setCoverPalette] = useState<BookPalette | null>(null)
   const number = numberFor(book.id)
   const palette = coverPalette ?? palettes[number % palettes.length]
-  const height = (compact ? 205 : 265) + (number % (compact ? 58 : 95))
-  const spineWidth = Math.round(MathUtils.clamp((compact ? 36 : 42) + (book.page_count ?? 260) / 17, compact ? 43 : 52, compact ? 76 : 92))
-  const coverWidth = Math.round(height * 0.67)
-  const lean = [-8, 0, 0, 7, 7, 0, -7, -7, 0, 8, 8, 0][index % 12]
+  const { height, spineWidth, coverWidth, lean } = layout
 
   useEffect(() => setBrokenSpine(false), [book.spine_image])
   useEffect(() => setBrokenCover(false), [book.cover_url])
@@ -65,17 +61,21 @@ function ShelfBook({ book, index, selected, compact, reducedMotion, onSelect }: 
       progress.current = reducedMotion ? target : MathUtils.damp(progress.current, target, 11, delta)
       if (Math.abs(progress.current - target) < 0.002) progress.current = target
       const value = progress.current
-      element.style.width = `${MathUtils.lerp(spineWidth, coverWidth, value)}px`
+      const width = MathUtils.lerp(spineWidth, coverWidth, value)
+      const angle = MathUtils.lerp(lean, 0, value)
+      element.style.width = `${width}px`
       element.style.setProperty('--spine-angle', `${-90 * value}deg`)
-      element.style.setProperty('--cover-angle', `${75 * (1 - value)}deg`)
+      element.style.setProperty('--cover-angle', `${coverAngleFor(layout, value)}deg`)
       element.style.setProperty('--cover-opacity', `${MathUtils.clamp((value - 0.2) / 0.6, 0, 1)}`)
       element.style.setProperty('--lift', `${-10 * value}px`)
-      element.style.setProperty('--lean', `${MathUtils.lerp(lean, 0, value)}deg`)
+      element.style.setProperty('--lean', `${angle}deg`)
+      element.style.setProperty('--lean-rise', `${-Math.abs(width * Math.sin(angle * Math.PI / 180) / 2)}px`)
       if (value !== target) frame = requestAnimationFrame(draw)
+      else onSettled(book.id)
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [selected, reducedMotion, spineWidth, coverWidth, lean])
+  }, [selected, reducedMotion, spineWidth, coverWidth, lean, onSettled, book.id])
 
   const styles = {
     '--spine-width': `${spineWidth}px`,
@@ -85,6 +85,8 @@ function ShelfBook({ book, index, selected, compact, reducedMotion, onSelect }: 
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
     '--base-lean': `${lean}deg`,
+    '--base-rise': `${-Math.abs(spineWidth * Math.sin(lean * Math.PI / 180) / 2)}px`,
+    ...(marginLeft === undefined ? {} : { marginLeft: `${marginLeft}px` }),
   } as CSSProperties
 
   return (
@@ -160,8 +162,33 @@ export default function BookShelf3D({ books, selectedId, details, onSelect, onSt
 }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const lastWheelAt = useRef(0)
+  const previousSelectedId = useRef(selectedId)
+  const [movingIds, setMovingIds] = useState<Set<string>>(() => new Set())
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 600px)').matches)
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const layouts = books.map((book, index) => shelfBookLayout(book, index, compact))
+
+  useLayoutEffect(() => {
+    const previous = previousSelectedId.current
+    previousSelectedId.current = selectedId
+    if (previous !== selectedId) {
+      const changed = [previous, selectedId].filter((id): id is string => Boolean(id) && books.some((book) => book.id === id))
+      if (changed.length) setMovingIds((current) => {
+        const next = new Set(current)
+        changed.forEach((id) => next.add(id))
+        return next
+      })
+    }
+  }, [books, selectedId])
+
+  const finishMoving = useCallback((id: string) => {
+    setMovingIds((current) => {
+      if (!current.has(id)) return current
+      const next = new Set(current)
+      next.delete(id)
+      return next
+    })
+  }, [])
 
   useEffect(() => {
     const size = window.matchMedia('(max-width: 600px)')
@@ -200,12 +227,17 @@ export default function BookShelf3D({ books, selectedId, details, onSelect, onSt
   return (
     <div ref={scrollRef} className="shelf-scroller" onWheel={handleWheel} aria-label="Books on your shelf">
       <div className="shelf-row">
-        {books.map((book, index) => (
-          <Fragment key={book.id}>
-            <ShelfBook book={book} index={index} selected={book.id === selectedId} compact={compact} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} />
+        {books.map((book, index) => {
+          const previous = books[index - 1]
+          const motion = (id: string): ShelfMotion => movingIds.has(id) ? 'moving' : id === selectedId ? 'open' : 'closed'
+          const marginLeft = previous && previous.id !== selectedId
+            ? spacingBetween(layouts[index - 1], layouts[index], motion(previous.id), motion(book.id))
+            : undefined
+          return <Fragment key={book.id}>
+            <ShelfBook book={book} layout={layouts[index]} marginLeft={marginLeft} selected={book.id === selectedId} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} onSettled={finishMoving} />
             {book.id === selectedId && details && <InlineDetails>{details}</InlineDetails>}
           </Fragment>
-        ))}
+        })}
       </div>
     </div>
   )
