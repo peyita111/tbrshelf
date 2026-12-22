@@ -59,6 +59,16 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["cover_url"], MATCH["cover_url"])
         self.assertEqual(saved["genre_tags"], ["Mystery", "Fiction", "Suspense"])
 
+    def test_open_library_work_exposes_the_catalog_title_and_description(self):
+        with patch.object(main, "fetch_json", return_value={"title": "The Sample Book", "description": {"value": "A synopsis."}}) as fetch:
+            result = main.catalog_description("/works/OL123W")
+        self.assertEqual(result, {"title": "The Sample Book", "synopsis": "A synopsis."})
+        fetch.assert_called_once_with("https://openlibrary.org/works/OL123W.json")
+
+        with patch.object(main, "fetch_json") as fetch:
+            self.assertEqual(main.catalog_description("https://example.com"), {"title": None, "synopsis": None})
+        fetch.assert_not_called()
+
     def test_manual_edits_win_if_they_arrive_during_lookup(self):
         book, tasks = self.add_book()
 

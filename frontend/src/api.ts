@@ -33,7 +33,7 @@ export const api = {
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
   catalogDescription: (workId: string) =>
-    request<{ synopsis: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
+    request<{ synopsis: string | null; title: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
   fillDescription: (id: string) =>
     request<Book>(`/api/books/${id}/fill-description`, { method: 'POST' }),
   suggestGenres: (id: string) =>

@@ -28,6 +28,15 @@ function descriptionAttemptKey(book: Book) {
   return `${book.id}:${book.title}:${book.metadata_source}:${book.metadata_id}:${book.isbn}:${book.authors.join('|')}`
 }
 
+function titleWithCatalogCapitalization(savedTitle: string, catalogTitle?: string) {
+  if (!catalogTitle) return savedTitle
+  const normalize = (value: string) => value.normalize('NFKD').toLocaleLowerCase().replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]/gu, '')
+  const withoutArticle = catalogTitle.replace(/^(?:the|an|a)\s+/i, '')
+  if (normalize(catalogTitle) === normalize(savedTitle)) return catalogTitle
+  if (normalize(withoutArticle) === normalize(savedTitle)) return withoutArticle
+  return savedTitle
+}
+
 function resizeSpineImage(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
@@ -58,6 +67,7 @@ function resizeSpineImage(file: File): Promise<string> {
 
 export default function App() {
   const [books, setBooks] = useState<Book[]>([])
+  const [catalogTitles, setCatalogTitles] = useState<Record<string, string>>({})
   const [activeFormat, setActiveFormat] = useState<ShelfFilter>('all')
   const [addFormat, setAddFormat] = useState<BookFormat>('physical')
   const [showRead, setShowRead] = useState(false)
@@ -86,6 +96,8 @@ export default function App() {
   const [editSpineImage, setEditSpineImage] = useState('')
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
+  const activeDescriptionLookups = useRef(new Set<string>())
+  const requestedCatalogTitles = useRef(new Set<string>())
 
   function mergeBook(updated: Book) {
     setBooks((current) => current.map((book) =>
@@ -139,6 +151,9 @@ export default function App() {
   }, [books, activeFormat, showRead, shelfQuery, sortBy])
   const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
+  const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
+    ? titleWithCatalogCapitalization(selectedBook.title, catalogTitles[selectedBook.metadata_id])
+    : selectedBook?.title ?? ''
 
   useEffect(() => {
     if (selectedId && !selectedBook) { setSelectedId(null); setEditing(false); setMatches([]) }
@@ -151,10 +166,27 @@ export default function App() {
     const key = descriptionAttemptKey(book)
     if (attemptedDescriptions.current.has(key)) return
     attemptedDescriptions.current.add(key)
+    activeDescriptionLookups.current.add(book.id)
     setDescriptionLookingId(book.id)
     void api.fillDescription(book.id).then(mergeBook).catch(() => { /* The book stays available if the catalog is offline. */ })
-      .finally(() => setDescriptionLookingId((current) => current === book.id ? null : current))
+      .finally(() => {
+        activeDescriptionLookups.current.delete(book.id)
+        setDescriptionLookingId((current) => current === book.id ? null : current)
+      })
   }, [selectedBook])
+
+  useEffect(() => {
+    const book = selectedBook
+    if (!book || book.metadata_source !== 'Open Library' || !book.metadata_id || !['idle', 'found'].includes(book.lookup_status)) return
+    if (activeDescriptionLookups.current.has(book.id)) return
+    const workId = book.metadata_id
+    if (requestedCatalogTitles.current.has(workId)) return
+    requestedCatalogTitles.current.add(workId)
+    void api.catalogDescription(workId).then(({ title }) => {
+      if (title) setCatalogTitles((current) => ({ ...current, [workId]: title }))
+      else requestedCatalogTitles.current.delete(workId)
+    }).catch(() => { requestedCatalogTitles.current.delete(workId) })
+  }, [selectedBook, descriptionLookingId])
 
   function selectBook(book: Book, toggle = true) {
     setSelectedId((current) => toggle && current === book.id ? null : book.id)
@@ -304,8 +336,13 @@ export default function App() {
     setSearching(true)
     try {
       let synopsis = match.synopsis
+      let catalogTitle = match.title
       if (!synopsis && match.provider === 'Open Library' && match.provider_id) {
-        try { synopsis = (await api.catalogDescription(match.provider_id)).synopsis } catch { /* Save other available fields. */ }
+        try {
+          const work = await api.catalogDescription(match.provider_id)
+          synopsis = work.synopsis
+          catalogTitle = work.title || catalogTitle
+        } catch { /* Save other available fields. */ }
       }
       const updated = await api.updateBook(selectedBook.id, {
         authors: match.authors,
@@ -319,6 +356,10 @@ export default function App() {
         metadata_source: match.provider,
         metadata_id: match.provider_id,
       })
+      if (match.provider === 'Open Library' && match.provider_id && catalogTitle) {
+        requestedCatalogTitles.current.add(match.provider_id)
+        setCatalogTitles((current) => ({ ...current, [match.provider_id!]: catalogTitle }))
+      }
       attemptedDescriptions.current.delete(descriptionAttemptKey(updated))
       mergeBook(updated)
       setMatches([])
@@ -375,7 +416,7 @@ export default function App() {
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
           </form> : <>
-            <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{selectedBook.title}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
+            <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{openBookTitle}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
             {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
             {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}

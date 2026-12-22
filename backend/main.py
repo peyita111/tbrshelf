@@ -420,11 +420,15 @@ def open_library_search(query):
     return results
 
 
-def open_library_description(work_id):
+def open_library_work(work_id):
     if not work_id or not re.fullmatch(r"/works/OL\d+W", work_id):
-        return None
+        return {}
     data = fetch_json("https://openlibrary.org" + work_id + ".json")
-    return plain_description(data.get("description"))
+    return data if isinstance(data, dict) else {}
+
+
+def open_library_description(work_id):
+    return plain_description(open_library_work(work_id).get("description"))
 
 
 def literal_query(query, variables):
@@ -552,9 +556,11 @@ def fill_saved_description(book_id: str):
 @app.get("/api/catalog/description")
 def catalog_description(work_id: str = Query(max_length=100)):
     try:
-        return {"synopsis": open_library_description(work_id)}
+        work = open_library_work(work_id)
+        title = work.get("title")
+        return {"synopsis": plain_description(work.get("description")), "title": title.strip() if isinstance(title, str) and title.strip() else None}
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
-        return {"synopsis": None}
+        return {"synopsis": None, "title": None}
 
 
 @app.get("/api/catalog/search")
