@@ -27,6 +27,7 @@ export type Book = {
 }
 
 export type CatalogMatch = {
+  query_matches_title_and_author?: boolean
   provider: string
   provider_id: string | null
   title: string

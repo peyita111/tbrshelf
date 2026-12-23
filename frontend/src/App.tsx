@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
 import BookShelf3D from './BookShelf3D'
+import { matchesShelfSearch } from './bookSearch'
 import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
 
 type ShelfFilter = BookFormat | 'all'
@@ -141,11 +142,10 @@ export default function App() {
   }, [pendingLookupIds])
 
   const visibleBooks = useMemo(() => {
-    const query = shelfQuery.trim().toLocaleLowerCase()
     const matching = books.filter((book) =>
       (activeFormat === 'all' || book.format === activeFormat) &&
       (showRead ? book.status === 'read' : book.status !== 'read') &&
-      (!query || book.title.toLocaleLowerCase().includes(query) || book.authors.some((author) => author.toLocaleLowerCase().includes(query))),
+      matchesShelfSearch(book, shelfQuery),
     )
     return matching.sort((a, b) => {
       if (sortBy === 'title') return a.title.localeCompare(b.title)
@@ -350,6 +350,7 @@ export default function App() {
         } catch { /* Save other available fields. */ }
       }
       const updated = await api.updateBook(selectedBook.id, {
+        ...(match.query_matches_title_and_author ? { title: match.title } : {}),
         authors: match.authors,
         published_date: match.published_date,
         page_count: match.page_count,
@@ -423,7 +424,7 @@ export default function App() {
           </form> : <>
             <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{capitalizeTitleWords(openBookTitle)}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
             {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
-            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No close match found. You can search for another edition or add details yourself.</p>}
+            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found. You can search for a match or add details yourself.</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
             {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
             <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
@@ -450,7 +451,7 @@ export default function App() {
         <p className="hero-script">{showRead ? 'stories that stayed with you' : 'for the books you can’t wait to read'}</p>
         <form onSubmit={addBook} className="quick-add">
           <span aria-hidden="true" className="add-plus">+</span>
-          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Add a book by title" aria-label="Book title to add" maxLength={300} />
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title + author (optional)" aria-label="Book title and optional author to add" maxLength={300} />
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>

@@ -7,7 +7,7 @@ A private bookshelf app for managing books across Physical, Audiobooks, and ePub
 - The PRD is in [`PRD.md`](PRD.md).
 - The frontend and API scaffold live in `frontend/` and `backend/`.
 - Book records are stored locally in `backend/data/bookshelf.sqlite3`.
-- Quick add saves the title to the chosen format immediately, then looks up a matching cover and book details in the background.
+- Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Include an author's first or last name with the title (for example, `Sido Colette`) to help find it. When matched, only the book title is saved; otherwise the original input remains for editing or choosing a match. Shelf search also accepts title and author together.
 - All formats can appear together in one row, or be filtered by format. The shelf opens with closed spines; choose a book to turn it and show its details beside the cover.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
 - Default spines use the book title and author and draw their color from the cover when it can be read. Books without a readable cover use a shelf color; a spine photo can also be uploaded or linked from Edit details.

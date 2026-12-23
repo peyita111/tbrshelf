@@ -581,12 +581,41 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
                 errors.append(str(error))
     if not successful_providers and errors:
         raise HTTPException(status_code=502, detail="Book catalogs are unavailable right now.")
-    return results[:12]
+    return [
+        {**item, "query_matches_title_and_author": bool(matching_query_authors(query, item))}
+        for item in results[:12]
+    ]
 
 
 def normalized_title(value):
     folded = unicodedata.normalize("NFKD", value or "").casefold()
     return " ".join("".join(char if char.isalnum() else " " for char in folded if not unicodedata.combining(char)).split())
+
+
+def matching_query_authors(query, item):
+    """Return the catalog authors whose names accompany this exact title in a query."""
+    query_words = normalized_title(query).split()
+    title_words = normalized_title(item.get("title")).split()
+    if not title_words or len(query_words) <= len(title_words):
+        return []
+    if query_words[:len(title_words)] == title_words:
+        author_words = query_words[len(title_words):]
+        if author_words[0] == "by" and len(author_words) > 1:
+            author_words = author_words[1:]
+    elif query_words[-len(title_words):] == title_words:
+        author_words = query_words[:-len(title_words)]
+        if author_words[-1] == "by" and len(author_words) > 1:
+            author_words = author_words[:-1]
+    else:
+        return []
+
+    matching = []
+    for author in item.get("authors") or []:
+        normalized_author = normalized_title(author)
+        words = normalized_author.split()
+        if any(words[index:index + len(author_words)] == author_words for index in range(len(words))):
+            matching.append(normalized_author)
+    return matching
 
 
 def choose_catalog_match(title, matches):
@@ -597,6 +626,21 @@ def choose_catalog_match(title, matches):
     if exact:
         # Prefer a useful exact result, preserving catalog relevance for ties.
         return max(exact, key=lambda item: sum(bool(item.get(field)) for field in ("authors", "cover_url", "synopsis", "page_count")))
+    author_matches = [(item, matching_query_authors(title, item)) for item in matches]
+    author_matches = [(item, authors) for item, authors in author_matches if authors]
+    if author_matches:
+        identities = {(normalized_title(item.get("title")), author) for item, authors in author_matches for author in authors}
+        if len(identities) != 1:
+            return None
+        return max((item for item, _ in author_matches), key=lambda item: sum(bool(item.get(field)) for field in ("authors", "cover_url", "synopsis", "page_count")))
+    target_words = target.split()
+    for item in matches:
+        title_words = normalized_title(item.get("title")).split()
+        if title_words and len(title_words) < len(target_words) and (
+            target_words[:len(title_words)] == title_words or target_words[-len(title_words):] == title_words
+        ):
+            # Extra words may be a different author; fuzzy title matching must not ignore them.
+            return None
     if len(target) < 8:
         return None
     close = [(SequenceMatcher(None, target, normalized_title(item.get("title"))).ratio(), item) for item in matches]
@@ -631,11 +675,12 @@ def enrich_new_book(book_id, title):
         if match:
             # Apply only while the original book is still awaiting this lookup.
             db.execute(
-                """UPDATE books SET authors = ?, published_date = ?, page_count = ?, synopsis = ?, synopsis_source = ?, synopsis_source_url = ?,
+                """UPDATE books SET title = ?, authors = ?, published_date = ?, page_count = ?, synopsis = ?, synopsis_source = ?, synopsis_source_url = ?,
                     genre_tags = ?, genre_source = 'catalog', cover_url = ?, isbn = ?,
                     metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
                     WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
                 (
+                    match.get("title") if matching_query_authors(title, match) else title,
                     json.dumps(match.get("authors") or []), match.get("published_date"),
                     match.get("page_count"), match.get("synopsis"), match.get("synopsis_source"), match.get("synopsis_source_url"),
                     json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),

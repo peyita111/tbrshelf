@@ -59,6 +59,81 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["cover_url"], MATCH["cover_url"])
         self.assertEqual(saved["genre_tags"], ["Mystery", "Fiction", "Suspense"])
 
+    def test_title_and_author_are_used_to_find_a_book_without_saving_the_keyword(self):
+        book, tasks = self.add_book("Sido Colette")
+        self.assertEqual(book["title"], "Sido Colette")
+        sido = {**MATCH, "title": "Sido", "authors": ["Colette"]}
+        wrong = {**MATCH, "title": "Sido", "authors": ["Another Writer"]}
+        with patch.object(main, "search_catalog", return_value=[wrong, sido]), patch.object(
+            main, "open_library_description", return_value="A catalog synopsis."
+        ):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "Sido")
+        self.assertEqual(saved["authors"], ["Colette"])
+        self.assertEqual(saved["lookup_status"], "found")
+        self.assertEqual(saved["synopsis"], "A catalog synopsis.")
+
+    def test_author_keyword_matches_first_last_full_names_and_accents(self):
+        book = {**MATCH, "title": "Silver Nitrate", "authors": ["Silvia Moreno-García"]}
+        for query in ("Silver Nitrate Silvia", "Silver Nitrate Garcia", "Silver Nitrate Moreno Garcia",
+                      "Silver Nitrate by Silvia Moreno-García", "Silvia Silver Nitrate"):
+            with self.subTest(query=query):
+                self.assertEqual(main.choose_catalog_match(query, [book]), book)
+        for query in ("Silver Nitrate Stephen", "Silver Nitrate Moreno Other", "Silver Nitrate Sil"):
+            with self.subTest(query=query):
+                self.assertIsNone(main.choose_catalog_match(query, [book]))
+
+    def test_ambiguous_author_keyword_waits_for_a_manual_match(self):
+        first = {**MATCH, "title": "Dune", "authors": ["Frank Herbert"]}
+        second = {**MATCH, "title": "Dune", "authors": ["Brian Herbert"]}
+        self.assertIsNone(main.choose_catalog_match("Dune Herbert", [first, second]))
+        self.assertEqual(main.choose_catalog_match("Dune Frank Herbert", [first, second]), first)
+
+    def test_exact_title_takes_precedence_over_a_possible_author_keyword(self):
+        exact = {**MATCH, "title": "Love You", "authors": ["A Writer"]}
+        shorter = {**MATCH, "title": "Love", "authors": ["You Author"]}
+        self.assertEqual(main.choose_catalog_match("Love You", [shorter, exact]), exact)
+
+    def test_unmatched_author_is_not_ignored_by_fuzzy_title_matching(self):
+        title = "The Very Long Sample Book With An Extended Title"
+        book = {**MATCH, "title": title, "authors": ["Someone Else"]}
+        self.assertIsNone(main.choose_catalog_match(f"{title} King", [book]))
+
+    def test_author_query_matches_are_marked_for_a_manual_choice(self):
+        sido = {**MATCH, "title": "Sido", "authors": ["Colette"]}
+        other = {**MATCH, "title": "Other", "authors": ["Colette"]}
+        with patch.object(main, "google_books_search", return_value=[]), patch.object(
+            main, "open_library_search", return_value=[sido, other]
+        ):
+            matches = main.search_catalog("Sido Colette")
+        self.assertTrue(matches[0]["query_matches_title_and_author"])
+        self.assertFalse(matches[1]["query_matches_title_and_author"])
+
+    def test_edit_during_author_lookup_is_not_replaced(self):
+        book, tasks = self.add_book("Sido Colette")
+        sido = {**MATCH, "title": "Sido", "authors": ["Colette"]}
+
+        def edit_during_search(_title):
+            main.update_book(book["id"], main.BookUpdate(title="My chosen title"))
+            return [sido]
+
+        with patch.object(main, "search_catalog", side_effect=edit_during_search), patch.object(
+            main, "open_library_description", return_value="A synopsis."
+        ):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "My chosen title")
+        self.assertEqual(saved["lookup_status"], "edited")
+
+    def test_unmatched_author_query_is_kept_for_manual_editing(self):
+        book, tasks = self.add_book("Sido Unknown")
+        with patch.object(main, "search_catalog", return_value=[{**MATCH, "title": "Sido", "authors": ["Colette"]}]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "Sido Unknown")
+        self.assertEqual(saved["lookup_status"], "not_found")
+
     def test_open_library_work_exposes_the_catalog_title_and_description(self):
         with patch.object(main, "fetch_json", return_value={"title": "The Sample Book", "description": {"value": "A synopsis."}}) as fetch:
             result = main.catalog_description("/works/OL123W")
