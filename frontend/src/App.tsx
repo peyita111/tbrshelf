@@ -422,7 +422,18 @@ export default function App() {
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
           </form> : <>
-            <div className="detail-heading"><div><p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p><h2>{capitalizeTitleWords(openBookTitle)}</h2><p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p></div><div className="book-facts"><div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div><div><span>{selectedBook.format === 'audiobook' ? 'Runtime' : 'Length'}</span><strong>{selectedBook.format === 'audiobook' ? (selectedBook.runtime_minutes ? `${Math.floor(selectedBook.runtime_minutes / 60)}h ${selectedBook.runtime_minutes % 60}m` : 'Not listed') : selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div><div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div></div></div>
+            <div className="detail-heading">
+              <div>
+                <p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p>
+                <h2>{capitalizeTitleWords(openBookTitle)}</h2>
+                <p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p>
+              </div>
+              <div className="book-facts">
+                <div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div>
+                {selectedBook.format !== 'audiobook' && <div><span>Length</span><strong>{selectedBook.page_count ? `${selectedBook.page_count} pages` : 'Not listed'}</strong></div>}
+                <div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div>
+              </div>
+            </div>
             {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
             {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found. You can search for a match or add details yourself.</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
