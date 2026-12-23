@@ -198,6 +198,22 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .clear-image { display: block; color: #99594b; }
 .spine-preview { width: 55px; max-height: 165px; object-fit: contain; }
 .form-error { color: #9c5146; font-size: 14px; }
+.choose-section { max-width: 760px; margin: 70px auto 0; border-top: 1px solid var(--line); padding: 46px 0 15px; text-align: center; }
+.choose-section h2 { margin: 0; padding: .4em 0 .8em; font-size: clamp(30px, 4vw, 42px); line-height: 1.4; }
+.choose-note, .choose-empty { color: #8d7e70; font-size: 15px; }
+.choose-note { margin: 0 0 20px; }
+.choose-empty { margin: 14px 0 0; }
+.choose-button { border: 1px solid var(--wine); background: var(--wine); color: #fffaf3; padding: 11px 22px; font-size: 15px; }
+.choose-button:hover:not(:disabled) { background: #5b303a; }
+.choose-button span { margin-left: 9px; color: #ead1aa; font-family: Georgia, serif; }
+.recommendation-card { display: flex; align-items: center; gap: 20px; width: min(100%, 440px); margin: 28px auto 0; border: 1px solid var(--line); background: #fbfaf7; padding: 16px; text-align: left; }
+.recommendation-cover { display: flex; width: 84px; height: 124px; flex: 0 0 auto; align-items: center; justify-content: center; background: #e8ddd0; color: var(--wine); font-size: 24px; }
+.recommendation-cover img { width: 100%; height: 100%; object-fit: cover; }
+.recommendation-copy { min-width: 0; }
+.recommendation-copy h3 { margin: 0; padding: .15em 0 .3em; font-family: "Wisteria Tale", Georgia, serif; font-size: 26px; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.recommendation-author, .recommendation-format { margin: 4px 0 0; color: #806e60; font-size: 14px; }
+.recommendation-format { color: #a19385; font-size: 12px; }
+.recommendation-open { border: 0; border-bottom: 1px solid #ac887a; background: transparent; color: var(--wine); margin-top: 10px; padding: 3px 0; font-size: 14px; }
 .page-footer { display: flex; justify-content: center; gap: 12px; padding: 35px 0; color: #9f8d7d; font-family: "Wisteria Tale", Georgia, serif; font-size: 20px; }
 .page-footer span { color: #b47b60; font-family: Georgia, serif; font-size: 12px; }
 
@@ -230,6 +246,8 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .edit-wide { grid-column: auto; }
   .book-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; }
   .book-list-row small:last-child { grid-column: 2; grid-row: 1 / span 2; }
+  .choose-section { margin-top: 48px; padding-top: 38px; }
+  .recommendation-card { gap: 15px; padding: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

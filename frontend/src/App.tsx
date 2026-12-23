@@ -3,6 +3,7 @@ import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
 import BookShelf3D from './BookShelf3D'
 import { matchesShelfSearch } from './bookSearch'
+import { chooseRandomBook } from './recommendation'
 import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
 
 type ShelfFilter = BookFormat | 'all'
@@ -81,6 +82,8 @@ export default function App() {
   const [shelfQuery, setShelfQuery] = useState('')
   const [sortBy, setSortBy] = useState<'recent' | 'title' | 'author' | 'year'>('recent')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [recommendationId, setRecommendationId] = useState<string | null>(null)
+  const [brokenRecommendationCover, setBrokenRecommendationCover] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -104,6 +107,9 @@ export default function App() {
   const attemptedDescriptions = useRef(new Set<string>())
   const activeDescriptionLookups = useRef(new Set<string>())
   const requestedCatalogTitles = useRef(new Set<string>())
+  const shelfRef = useRef<HTMLElement>(null)
+  const detailsRef = useRef<HTMLElement>(null)
+  const recommendationRef = useRef<HTMLDivElement>(null)
 
   function mergeBook(updated: Book) {
     setBooks((current) => current.map((book) =>
@@ -156,6 +162,8 @@ export default function App() {
   }, [books, activeFormat, showRead, shelfQuery, sortBy])
   const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
+  const recommendedBook = books.find((book) => book.id === recommendationId && book.status === 'to_read') ?? null
+  const hasUnreadBooks = books.some((book) => book.status === 'to_read')
   const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
     ? matchingCatalogTitle(selectedBook.title, catalogTitles[selectedBook.metadata_id])
     : selectedBook?.title ?? ''
@@ -205,6 +213,28 @@ export default function App() {
     setMatches([])
     setEditing(false)
     setFormError('')
+  }
+
+  function chooseForMe() {
+    const choice = chooseRandomBook(books, recommendationId)
+    setRecommendationId(choice?.id ?? null)
+    setBrokenRecommendationCover(null)
+    if (choice) window.requestAnimationFrame(() => {
+      recommendationRef.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' })
+    })
+  }
+
+  function openRecommendation() {
+    if (!recommendedBook || editing) return
+    setShowRead(false)
+    setActiveFormat('all')
+    setShelfQuery('')
+    selectBook(recommendedBook, false)
+    window.requestAnimationFrame(() => {
+      const target = detailsRef.current ?? shelfRef.current
+      target?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center', inline: 'center' })
+      target?.focus({ preventScroll: true })
+    })
   }
 
   function moveSelection(direction: number) {
@@ -405,7 +435,7 @@ export default function App() {
   }
 
   const bookDetails = selectedBook ? (
-    <article className="book-details" aria-live="polite" tabIndex={0} aria-label={`Details for ${selectedBook.title}`}>
+    <article ref={detailsRef} className="book-details" aria-live="polite" tabIndex={0} aria-label={`Details for ${selectedBook.title}`}>
           <div className="book-details-top"><button type="button" onClick={closeBook} aria-label="Close book details">{editing ? 'Close book ×' : 'Close ×'}</button></div>
           {editing ? <form onSubmit={saveDetails} className="edit-form">
             <div className="edit-heading"><div><p className="detail-script">make it yours</p><h2>Edit book details</h2></div><button type="button" className="close-edit" onClick={() => setEditing(false)}>Cancel edit ×</button></div>
@@ -483,7 +513,7 @@ export default function App() {
         </div>
         {error && <p className="status-message" role="status">{error}<button onClick={() => setError('')} aria-label="Dismiss message">×</button></p>}
 
-        <section className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
+        <section ref={shelfRef} className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
             viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} onStep={moveSelection} /> : (
               <div className="book-list-view">{visibleBooks.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>
@@ -495,6 +525,30 @@ export default function App() {
 
         {viewMode === 'list' && bookDetails}
       </section>
+      {!showRead && <section className="choose-section" aria-labelledby="choose-heading">
+        <p className="section-label">A LITTLE HELP FROM YOUR SHELF</p>
+        <h2 id="choose-heading">Can’t decide?</h2>
+        <p className="choose-note">Pick a surprise from your unread books, in any format.</p>
+        <button className="choose-button" type="button" onClick={chooseForMe} disabled={loading || !hasUnreadBooks}>Choose for me <span aria-hidden="true">✳</span></button>
+        {!loading && !hasUnreadBooks && <p className="choose-empty">Add a book you haven’t started yet to get a suggestion.</p>}
+        <div aria-live="polite" aria-atomic="true">
+          {recommendedBook && <div ref={recommendationRef} className="recommendation-card">
+            <div className="recommendation-cover">
+              {recommendedBook.cover_url && recommendedBook.cover_url !== brokenRecommendationCover
+                ? <img src={recommendedBook.cover_url} alt="" onError={() => setBrokenRecommendationCover(recommendedBook.cover_url)} />
+                : <span aria-hidden="true">✳</span>}
+            </div>
+            <div className="recommendation-copy">
+              <p className="section-label">YOUR NEXT READ</p>
+              <h3>{capitalizeTitleWords(recommendedBook.title)}</h3>
+              <p className="recommendation-author">{recommendedBook.authors.length ? `by ${recommendedBook.authors.join(', ')}` : 'Author to be added'}</p>
+              <p className="recommendation-format">{formats.find((format) => format.id === recommendedBook.format)?.label}</p>
+              <button className="recommendation-open" type="button" onClick={openRecommendation} disabled={editing}>Open on shelf ↗</button>
+              {editing && <p className="choose-empty">Save or cancel your edits before opening this book.</p>}
+            </div>
+          </div>}
+        </div>
+      </section>}
       <footer className="page-footer"><span>✳</span> a little shelf, just for you <span>✳</span></footer>
     </main>
   )
