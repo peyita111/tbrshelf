@@ -68,16 +68,28 @@ def hosted_configuration():
     url = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
     key = os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY") or ""
     owner_id = os.getenv("SHELF_OWNER_USER_ID") or ""
+    problems = []
     try:
         parsed = urlsplit(url)
         if (parsed.scheme != "https" or not parsed.hostname or not parsed.hostname.endswith(".supabase.co")
                 or parsed.username or parsed.password or parsed.port not in (None, 443)
                 or parsed.path or parsed.query or parsed.fragment):
-            return None
+            problems.append("SUPABASE_URL")
+    except ValueError:
+        problems.append("SUPABASE_URL")
+    try:
         uuid.UUID(owner_id)
     except (ValueError, TypeError):
-        return None
-    if not database_connection_string() or not key:
+        problems.append("SHELF_OWNER_USER_ID")
+    if not os.getenv("DATABASE_URL"):
+        problems.append("DATABASE_URL")
+    elif not database_connection_string():
+        problems.append("DATABASE_PASSWORD")
+    if not key:
+        problems.append("SUPABASE_PUBLISHABLE_KEY")
+    if problems:
+        # Log setting names only, never values or credentials.
+        logging.getLogger(__name__).warning("Hosted bookshelf configuration missing or invalid: %s", ", ".join(problems))
         return None
     return {"url": url, "key": key, "owner_id": owner_id}
 

@@ -71,6 +71,15 @@ class HostedAccessTests(unittest.TestCase):
                 self.assertEqual(main.database_connection_string(), "postgresql://postgres:space%20%40%20%2F%3F@db.example/postgres")
                 self.assertIsNotNone(main.hosted_configuration())
 
+    def test_diagnostics_name_missing_settings_without_logging_credentials(self):
+        config = {**CONFIG, "SUPABASE_URL": "not-a-valid-project-url", "DATABASE_URL": "postgres://example:[YOUR-PASSWORD]@host/db"}
+        with patch.dict(os.environ, config, clear=True), self.assertLogs("main", level="WARNING") as logs:
+            self.assertIsNone(main.hosted_configuration())
+        self.assertIn("SUPABASE_URL", logs.output[0])
+        self.assertIn("DATABASE_PASSWORD", logs.output[0])
+        self.assertNotIn("not-a-valid-project-url", logs.output[0])
+        self.assertNotIn("postgres://", logs.output[0])
+
     def test_postgres_queries_use_null_safe_comparisons(self):
         raw = MagicMock()
         db = main.PostgresConnection(raw)
