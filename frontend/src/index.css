@@ -114,8 +114,8 @@ h1 { margin: 0; color: #28231f; font-size: clamp(34px, 8.2vw, 112px); letter-spa
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 14px 8px 0; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
 .details-scroll-hint { flex: 0 0 auto; margin: 0; padding-top: 4px; color: #9c8f80; font-size: 11px; text-align: right; }
 .shelf-inline-details .detail-heading { display: block; }
-.shelf-inline-details .detail-heading h2 { margin-bottom: 8px; font-size: clamp(26px, 2.6vw, 36px); line-height: 1.5; overflow-wrap: anywhere; }
-.shelf-inline-details .author-line { margin-top: 20px; }
+.shelf-inline-details .detail-heading h2 { margin-bottom: 0; font-size: clamp(26px, 2.6vw, 36px); line-height: 1.5; overflow-wrap: anywhere; }
+.shelf-inline-details .author-line { margin-top: 6px; }
 .shelf-inline-details .book-facts { gap: 14px 22px; margin-top: 18px; }
 .shelf-inline-details .genre-list { margin-top: 16px; }
 .shelf-inline-details .synopsis-block { margin-top: 18px; }
