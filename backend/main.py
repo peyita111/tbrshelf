@@ -13,14 +13,15 @@ from html import unescape
 from pathlib import Path
 from typing import List, Literal, Optional
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from dotenv import load_dotenv
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request as FastAPIRequest
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 
 ROOT = Path(__file__).resolve().parent
@@ -37,8 +38,87 @@ app.add_middleware(
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+def hosted_mode():
+    # Local mode must be explicit. A deploy missing every environment variable
+    # must never accidentally start an unauthenticated SQLite API.
+    return not (
+        os.getenv("TBR_LOCAL") == "1"
+        and not os.getenv("VERCEL")
+        and not os.getenv("DATABASE_URL")
+        and os.getenv("TBR_HOSTED") != "1"
+    )
+
+
+def database_connection_string():
+    connection_string = os.getenv("DATABASE_URL") or ""
+    for placeholder in ("[YOUR-PASSWORD]", "[YOUR-DATABASE-PASSWORD]"):
+        if placeholder in connection_string:
+            password = os.getenv("DATABASE_PASSWORD")
+            if not password:
+                return ""
+            connection_string = connection_string.replace(placeholder, quote(password, safe=""))
+    return connection_string
+
+
+def hosted_configuration():
+    url = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
+    key = os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY") or ""
+    owner_id = os.getenv("SHELF_OWNER_USER_ID") or ""
+    try:
+        parsed = urlsplit(url)
+        if (parsed.scheme != "https" or not parsed.hostname or not parsed.hostname.endswith(".supabase.co")
+                or parsed.username or parsed.password or parsed.port not in (None, 443)
+                or parsed.path or parsed.query or parsed.fragment):
+            return None
+        uuid.UUID(owner_id)
+    except (ValueError, TypeError):
+        return None
+    if not database_connection_string() or not key:
+        return None
+    return {"url": url, "key": key, "owner_id": owner_id}
+
+
+def is_owner(authorization):
+    """Ask Supabase to validate the access token; never trust decoded claims alone."""
+    config = hosted_configuration()
+    if not config or not authorization or len(authorization) > 8192:
+        return False
+    scheme, separator, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not separator or not token or any(c.isspace() for c in token):
+        return False
+    request = Request(
+        config["url"] + "/auth/v1/user",
+        headers={"apikey": config["key"], "Authorization": "Bearer " + token, "Accept": "application/json"},
+    )
+    try:
+        with urlopen(request, timeout=8) as response:
+            user = json.loads(response.read(100_000).decode("utf-8"))
+        return user.get("id") == config["owner_id"]
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError):
+        return False
+
+
+@app.middleware("http")
+async def protect_hosted_writes(request: FastAPIRequest, call_next):
+    if hosted_mode():
+        if not hosted_configuration():
+            return JSONResponse(status_code=503, content={"detail": "The online bookshelf is not configured yet."})
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            authorized = await run_in_threadpool(is_owner, request.headers.get("Authorization"))
+            if not authorized:
+                return JSONResponse(status_code=401, content={"detail": "Only the bookshelf owner can make changes."})
+    return await call_next(request)
+
+
+@app.get("/api/access")
+def access(request: FastAPIRequest):
+    if not hosted_mode():
+        return {"can_edit": True, "auth_required": False}
+    return {"can_edit": is_owner(request.headers.get("Authorization")), "auth_required": True}
 
 
 class BookCreate(BaseModel):
@@ -66,9 +146,17 @@ class BookUpdate(BaseModel):
 
 @contextmanager
 def connect_db():
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH)
-    connection.row_factory = sqlite3.Row
+    if hosted_mode():
+        if not hosted_configuration():
+            raise RuntimeError("Online bookshelf configuration is incomplete")
+        import psycopg
+        from psycopg.rows import dict_row
+        raw = psycopg.connect(database_connection_string(), row_factory=dict_row, sslmode="require", connect_timeout=10, prepare_threshold=None)
+        connection = PostgresConnection(raw)
+    else:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(DB_PATH)
+        connection.row_factory = sqlite3.Row
     try:
         yield connection
         connection.commit()
@@ -77,6 +165,25 @@ def connect_db():
         raise
     finally:
         connection.close()
+
+
+class PostgresConnection:
+    """Translate this application's SQLite placeholders and null-safe comparison."""
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, sql, values=()):
+        sql = re.sub(r"\bIS\s+\?", "IS NOT DISTINCT FROM ?", sql, flags=re.IGNORECASE)
+        return self.connection.execute(sql.replace("?", "%s"), values)
+
+    def commit(self):
+        self.connection.commit()
+
+    def rollback(self):
+        self.connection.rollback()
+
+    def close(self):
+        self.connection.close()
 
 
 def initialize_db():
@@ -136,6 +243,10 @@ def to_book(row):
 
 @app.on_event("startup")
 def startup():
+    if hosted_mode():
+        # The cloud database has an explicit migration; cold starts must not
+        # overwrite a lookup running in another function instance.
+        return
     initialize_db()
     # A restart interrupts any lookup that was running in the old process.
     with connect_db() as db:
@@ -167,8 +278,17 @@ def create_book(payload: BookCreate, background_tasks: BackgroundTasks):
             (book_id, title, payload.format, created_at, created_at),
         )
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
-    background_tasks.add_task(enrich_new_book, book_id, title)
+    if not hosted_mode():
+        background_tasks.add_task(enrich_new_book, book_id, title)
     return to_book(row)
+
+
+@app.post("/api/books/{book_id}/enrich")
+def enrich_book(book_id: str):
+    book = get_book(book_id)
+    if book["lookup_status"] == "pending":
+        enrich_new_book(book_id, book["title"])
+    return get_book(book_id)
 
 
 @app.get("/api/books/{book_id}")

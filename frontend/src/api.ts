@@ -1,11 +1,18 @@
 import type { Book, BookFormat, CatalogMatch } from './types'
+import { supabase } from './auth'
 
-const API_BASE = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
+const API_BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const headers = new Headers(options?.headers)
+  headers.set('Content-Type', 'application/json')
+  if (supabase) {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session) headers.set('Authorization', `Bearer ${session.access_token}`)
+  }
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    headers,
   })
   if (!response.ok) {
     const detail = await response.json().catch(() => null)
@@ -16,6 +23,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),
   coverForColorUrl: (id: string) => `${API_BASE}/api/books/${encodeURIComponent(id)}/cover-for-color`,
@@ -36,6 +44,7 @@ export const api = {
     request<{ synopsis: string | null; title: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
   fillDescription: (id: string) =>
     request<Book>(`/api/books/${id}/fill-description`, { method: 'POST' }),
+  enrichBook: (id: string) => request<Book>(`/api/books/${id}/enrich`, { method: 'POST' }),
   suggestGenres: (id: string) =>
     request<Book>(`/api/books/${id}/suggest-genres`, { method: 'POST' }),
 }

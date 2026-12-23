@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
+import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import { matchesShelfSearch } from './bookSearch'
 import { chooseRandomBook } from './recommendation'
@@ -55,6 +56,14 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [canEdit, setCanEdit] = useState(false)
+  const [authRequired, setAuthRequired] = useState(false)
+  const [signedIn, setSignedIn] = useState(false)
+  const [showSignIn, setShowSignIn] = useState(false)
+  const [signInEmail, setSignInEmail] = useState('')
+  const [signInPassword, setSignInPassword] = useState('')
+  const [signInError, setSignInError] = useState('')
+  const [signingIn, setSigningIn] = useState(false)
   const [matches, setMatches] = useState<CatalogMatch[]>([])
   const [searching, setSearching] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
@@ -72,6 +81,7 @@ export default function App() {
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
   const activeDescriptionLookups = useRef(new Set<string>())
+  const startedEnrichments = useRef(new Set<string>())
   const requestedCatalogTitles = useRef(new Set<string>())
   const shelfRef = useRef<HTMLElement>(null)
   const detailsRef = useRef<HTMLElement>(null)
@@ -90,7 +100,40 @@ export default function App() {
       .finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    let cancelled = false
+    const updateAccess = () => {
+      void api.access().then((access) => {
+        if (!cancelled) {
+          setCanEdit(access.can_edit)
+          setAuthRequired(access.auth_required)
+        }
+      }).catch(() => {
+        if (!cancelled) setCanEdit(false)
+      })
+    }
+    updateAccess()
+    const subscription = supabase?.auth.onAuthStateChange((_event, session) => {
+      if (cancelled) return
+      setSignedIn(Boolean(session))
+      if (!session) setCanEdit(false)
+      // Supabase auth callbacks hold a lock; query the session after it returns.
+      window.setTimeout(updateAccess, 0)
+    }).data.subscription
+    return () => { cancelled = true; subscription?.unsubscribe() }
+  }, [])
+
   const pendingLookupIds = books.filter((book) => book.lookup_status === 'pending').map((book) => book.id).sort().join(',')
+  useEffect(() => {
+    if (!authRequired || !canEdit || !pendingLookupIds) return
+    for (const id of pendingLookupIds.split(',')) {
+      if (startedEnrichments.current.has(id)) continue
+      startedEnrichments.current.add(id)
+      void api.enrichBook(id).then(mergeBook).catch(() => {
+        setError('The book was saved, but its details could not be fetched. Reload to try again.')
+      })
+    }
+  }, [authRequired, canEdit, pendingLookupIds])
   useEffect(() => {
     if (!pendingLookupIds) return
     let cancelled = false
@@ -140,7 +183,7 @@ export default function App() {
 
   useEffect(() => {
     const book = selectedBook
-    if (!book || book.synopsis || book.synopsis_manually_edited || !['idle', 'found', 'edited'].includes(book.lookup_status)) return
+    if (!canEdit || !book || book.synopsis || book.synopsis_manually_edited || !['idle', 'found', 'edited'].includes(book.lookup_status)) return
     if (!book.isbn && !book.authors.length && !(book.metadata_source === 'Open Library' && book.metadata_id)) return
     const key = descriptionAttemptKey(book)
     if (attemptedDescriptions.current.has(key)) return
@@ -152,7 +195,7 @@ export default function App() {
         activeDescriptionLookups.current.delete(book.id)
         setDescriptionLookingId((current) => current === book.id ? null : current)
       })
-  }, [selectedBook])
+  }, [selectedBook, canEdit])
 
   useEffect(() => {
     const book = selectedBook
@@ -223,6 +266,31 @@ export default function App() {
     setSelectedId(null)
     setMatches([])
     setEditing(false)
+  }
+
+  async function signIn(event: FormEvent) {
+    event.preventDefault()
+    if (!supabase) {
+      setSignInError('Owner sign-in is not configured yet.')
+      return
+    }
+    setSigningIn(true)
+    setSignInError('')
+    const { error: authError } = await supabase.auth.signInWithPassword({ email: signInEmail.trim(), password: signInPassword })
+    setSigningIn(false)
+    if (authError) {
+      setSignInError('Could not sign in. Check your email and password and try again.')
+    } else {
+      setSignInPassword('')
+      setShowSignIn(false)
+    }
+  }
+
+  async function signOut() {
+    setCanEdit(false)
+    setEditing(false)
+    setMatches([])
+    await supabase?.auth.signOut()
   }
 
   async function addBook(event: FormEvent) {
@@ -411,13 +479,13 @@ export default function App() {
               </div>
             </div>
             {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
-            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found. You can search for a match or add details yourself.</p>}
-            {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now. You can try the search below.</p>}
+            {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found.{canEdit && ' You can search for a match or add details yourself.'}</p>}
+            {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now.{canEdit && ' You can try the search below.'}</p>}
             {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
-            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
+            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
-            <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>
+            {canEdit && <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>}
           </>}
         </article>
   ) : null
@@ -427,23 +495,31 @@ export default function App() {
       <header className="site-header">
         <a href="#top" className="brand-mark" aria-label="TBR Shelf home">tbr shelf<span>✳</span></a>
         <span className="header-caption">A HOME FOR THE STORIES AHEAD</span>
-        <button className="archive-button" onClick={() => { setShowRead((value) => !value); closeBook() }}>
+        <div className="header-actions"><button className="archive-button" onClick={() => { setShowRead((value) => !value); closeBook() }}>
           {showRead ? '← Back to shelf' : `Read shelf  ${books.filter((book) => book.status === 'read').length} ↗`}
-        </button>
+        </button>{authRequired && <button className="owner-button" onClick={() => signedIn ? void signOut() : setShowSignIn((current) => !current)}>{signedIn ? 'Sign out' : 'Owner sign in'}</button>}</div>
       </header>
+
+      {showSignIn && <form className="owner-sign-in" onSubmit={signIn} aria-label="Owner sign in">
+        <p>Sign in to edit your shelf</p>
+        <label>Email<input type="email" value={signInEmail} onChange={(event) => setSignInEmail(event.target.value)} autoComplete="username" required /></label>
+        <label>Password<input type="password" value={signInPassword} onChange={(event) => setSignInPassword(event.target.value)} autoComplete="current-password" required /></label>
+        {signInError && <p role="alert">{signInError}</p>}
+        <div><button className="primary-button" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Sign in'}</button><button type="button" className="text-button" onClick={() => setShowSignIn(false)}>Cancel</button></div>
+      </form>}
 
       <section className="hero" aria-labelledby="page-title">
         <p className="hero-label">{showRead ? 'A LITTLE COLLECTION OF FINISHED STORIES' : 'A PERSONAL COLLECTION OF STORIES TO COME'}</p>
         <h1 id="page-title">{showRead ? 'Read Shelf' : 'TBR Shelf'}</h1>
         <p className="hero-script">{showRead ? 'stories that stayed with you' : 'for the books you can’t wait to read'}</p>
-        <form onSubmit={addBook} className="quick-add">
+        {canEdit && <form onSubmit={addBook} className="quick-add">
           <span aria-hidden="true" className="add-plus">+</span>
           <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title + author (optional)" aria-label="Book title and optional author to add" maxLength={300} />
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
           <button type="submit" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'} <span aria-hidden="true">↗</span></button>
-        </form>
+        </form>}
       </section>
 
       <section className="library" aria-label={showRead ? 'Read books' : 'To be read books'}>
@@ -464,7 +540,7 @@ export default function App() {
             viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} onStep={moveSelection} /> : (
               <div className="book-list-view">{visibleBooks.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>
             )
-          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : 'Add a title above to begin.'}</small></div>}
+          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
         </section>
 
         {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">←</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">→</button></div>}

@@ -1,0 +1,95 @@
+import json
+import os
+import unittest
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
+
+from fastapi.testclient import TestClient
+
+import main
+from scripts.prepare_online_migration import COLUMNS, sql_for_books
+
+
+CONFIG = {
+    "TBR_HOSTED": "1",
+    "DATABASE_URL": "postgresql://example.invalid/test",
+    "SUPABASE_URL": "https://example.supabase.co",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_test",
+    "SHELF_OWNER_USER_ID": "b0e10cd5-6d44-4aba-996d-941087034122",
+}
+
+
+@main.app.post("/api/testing-write")
+def test_write_route():
+    return {"written": True}
+
+
+class HostedAccessTests(unittest.TestCase):
+    def test_misconfigured_host_fails_closed_for_reads_and_writes(self):
+        for environment in ({}, {"VERCEL": "1"}):
+            with self.subTest(environment=environment), patch.dict(os.environ, environment, clear=True), TestClient(main.app) as client:
+                self.assertEqual(client.get("/api/health").status_code, 503)
+                self.assertEqual(client.post("/api/testing-write").status_code, 503)
+
+    def test_only_owner_can_use_any_write_route(self):
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(main, "is_owner", side_effect=lambda token: token == "Bearer owner"), TestClient(main.app) as client:
+            self.assertEqual(client.get("/api/health").status_code, 200)
+            for method, path in (("post", "/api/testing-write"), ("patch", "/api/books/1"), ("delete", "/api/books/1")):
+                with self.subTest(method=method):
+                    self.assertEqual(getattr(client, method)(path).status_code, 401)
+                    self.assertEqual(getattr(client, method)(path, headers={"Authorization": "Bearer other"}).status_code, 401)
+            self.assertEqual(client.post("/api/testing-write", headers={"Authorization": "Bearer owner"}).status_code, 200)
+            self.assertEqual(client.get("/api/access").json(), {"can_edit": False, "auth_required": True})
+            self.assertEqual(client.get("/api/access", headers={"Authorization": "Bearer owner"}).json(), {"can_edit": True, "auth_required": True})
+
+    def test_owner_token_is_validated_by_supabase_and_must_match_user_id(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = json.dumps({"id": CONFIG["SHELF_OWNER_USER_ID"]}).encode()
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(main, "urlopen", return_value=response) as call:
+            self.assertFalse(main.is_owner(None))
+            self.assertFalse(main.is_owner("Basic owner"))
+            self.assertTrue(main.is_owner("Bearer verified-token"))
+            request = call.call_args.args[0]
+            self.assertEqual(request.full_url, CONFIG["SUPABASE_URL"] + "/auth/v1/user")
+            self.assertEqual(request.get_header("Authorization"), "Bearer verified-token")
+            response.read.return_value = json.dumps({"id": "11111111-1111-1111-1111-111111111111"}).encode()
+            self.assertFalse(main.is_owner("Bearer valid-other-user"))
+            call.side_effect = HTTPError(request.full_url, 401, "expired", {}, None)
+            self.assertFalse(main.is_owner("Bearer expired"))
+
+    def test_invalid_auth_provider_url_does_not_enable_online_mode(self):
+        config = {**CONFIG, "SUPABASE_URL": "https://example.supabase.co.attacker.example"}
+        with patch.dict(os.environ, config, clear=True):
+            self.assertIsNone(main.hosted_configuration())
+
+    def test_database_password_is_encoded_and_missing_password_fails_closed(self):
+        config = {**CONFIG, "DATABASE_URL": "postgresql://postgres:[YOUR-PASSWORD]@db.example/postgres"}
+        with patch.dict(os.environ, config, clear=True):
+            self.assertIsNone(main.hosted_configuration())
+            with patch.dict(os.environ, {"DATABASE_PASSWORD": "space @ /?"}):
+                self.assertEqual(main.database_connection_string(), "postgresql://postgres:space%20%40%20%2F%3F@db.example/postgres")
+                self.assertIsNotNone(main.hosted_configuration())
+
+    def test_postgres_queries_use_null_safe_comparisons(self):
+        raw = MagicMock()
+        db = main.PostgresConnection(raw)
+        db.execute("SELECT * FROM books WHERE id = ? AND title IS ? AND isbn IS ?", ("1", "Title", None))
+        raw.execute.assert_called_once_with(
+            "SELECT * FROM books WHERE id = %s AND title IS NOT DISTINCT FROM %s AND isbn IS NOT DISTINCT FROM %s",
+            ("1", "Title", None),
+        )
+
+    def test_import_quotes_text_and_locks_down_direct_table_access(self):
+        row = {name: None for name in COLUMNS}
+        row.update(id="1", title="Author's book'; DROP TABLE books; --", authors="[]", format="physical", status="to_read", genre_tags="[]", genre_source="manual", lookup_status="idle", added_at="now", updated_at="now", synopsis_manually_edited=0)
+        sql = sql_for_books([row])
+        self.assertIn("Author''s book''; DROP TABLE books; --", sql)
+        self.assertIn("ALTER TABLE public.books ENABLE ROW LEVEL SECURITY", sql)
+        self.assertIn("REVOKE ALL ON TABLE public.books FROM PUBLIC, anon, authenticated", sql)
+        self.assertIn("public.books already exists; refusing to overwrite it", sql)
+        self.assertIn("<> 1", sql)
+
+
+if __name__ == "__main__":
+    unittest.main()

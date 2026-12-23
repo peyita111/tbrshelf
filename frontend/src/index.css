@@ -56,6 +56,14 @@ a { color: inherit; }
 .header-caption { color: #91867b; }
 .archive-button { border: 0; background: transparent; color: #5f514b; padding: 6px 0; font-size: 15px; white-space: nowrap; }
 .archive-button:hover, .text-button:hover, .more-actions button:hover { color: var(--wine); }
+.header-actions { display: flex; align-items: center; gap: 18px; }
+.owner-button { border: 0; background: transparent; color: #8d8275; padding: 6px 0; font-size: 13px; white-space: nowrap; }
+.owner-button:hover { color: var(--wine); }
+.owner-sign-in { display: grid; gap: 12px; width: min(100%, 360px); margin: 10px auto 0; padding: 22px; border: 1px solid #cbbfb2; background: #fbfaf7; }
+.owner-sign-in p { margin: 0; color: var(--wine); }
+.owner-sign-in label { display: grid; gap: 5px; text-align: left; font-size: 14px; }
+.owner-sign-in input { width: 100%; border: 1px solid #cbbfb2; background: #fff; padding: 8px; }
+.owner-sign-in > div { display: flex; align-items: center; gap: 14px; }
 
 .hero { display: flex; align-items: center; flex-direction: column; max-width: 1000px; margin: 0 auto; padding: clamp(26px, 5vw, 72px) 0 44px; text-align: center; }
 .hero-label { margin: 0 0 14px; color: #8d8275; }

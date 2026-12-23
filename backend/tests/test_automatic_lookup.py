@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -27,6 +28,8 @@ MATCH = {
 
 class AutomaticLookupTests(unittest.TestCase):
     def setUp(self):
+        self.local_env = patch.dict(os.environ, {"TBR_LOCAL": "1"})
+        self.local_env.start()
         self.temp = tempfile.TemporaryDirectory()
         self.old_data_dir = main.DATA_DIR
         self.old_db_path = main.DB_PATH
@@ -38,6 +41,7 @@ class AutomaticLookupTests(unittest.TestCase):
         main.DATA_DIR = self.old_data_dir
         main.DB_PATH = self.old_db_path
         self.temp.cleanup()
+        self.local_env.stop()
 
     def add_book(self, title="The Sample Book"):
         tasks = BackgroundTasks()

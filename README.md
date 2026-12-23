@@ -25,7 +25,7 @@ Use Python 3.9 or newer and Node.js 20.19 or newer. This workspace has pnpm avai
    python -m venv .venv
    source .venv/bin/activate
    pip install -r requirements.txt
-   uvicorn main:app --reload --port 8000
+   TBR_LOCAL=1 uvicorn main:app --reload --port 8000
    ```
 
 2. In a second terminal, start the frontend:
@@ -45,3 +45,19 @@ Catalog lookup uses Google Books and Open Library. When a description is missing
 The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code and product requirements. The local database, environment files, supplied fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
 
 The interface uses the supplied fonts when they are available in `frontend/public/fonts/`. On a fresh checkout, add `Jessie Buckley.otf`, `Wisteria Tale.otf`, `Lovers in New York.otf`, and `Lovers in New York - Bold.otf` to that folder to use them; otherwise the interface uses its fallback fonts.
+
+## Online bookshelf
+
+The root `vercel.json` describes the Vite and FastAPI services. The hosted app uses Supabase PostgreSQL, with public read-only access through FastAPI and a Supabase Auth account for the shelf owner. The server verifies the signed-in user with Supabase and checks the configured owner ID before every write. Local mode requires `TBR_LOCAL=1`; never set it on Vercel. A missing online configuration makes the API fail closed. The browser uses a Supabase **publishable** key; keep the database password and connection string out of the browser, source control, and chat.
+
+1. In Supabase, create an Auth user for the owner and note its user ID. This is a separate sign-in from the Supabase dashboard account. Choose a private password and keep it out of Git.
+2. Run `python backend/scripts/prepare_online_migration.py` to create a consistent SQLite backup and a one-time SQL import in `backend/data/backups/`. The SQL creates a table only when no `public.books` table exists, enables row-level security, revokes direct Data API privileges, imports the snapshot in a transaction, and checks the count. Review and run it once in the correct Supabase project's SQL Editor. These files contain personal book data and are ignored by Git.
+3. In Vercel, import the repository at root `./` using the Services preset. Add these environment variables for the intended deployment environment:
+   - `DATABASE_URL`: Supabase's PostgreSQL transaction-pooler connection string. You may leave its `[YOUR-PASSWORD]` placeholder in place and provide the password separately below.
+   - `DATABASE_PASSWORD`: the database password, if the URL contains a password placeholder. It is inserted and URL-encoded on the server. Both database settings are **secret** and must never have a `VITE_` prefix.
+   - `VITE_SUPABASE_URL`: the Supabase project URL.
+   - `VITE_SUPABASE_PUBLISHABLE_KEY`: the project's publishable key, **not** its secret or service-role key.
+   - `SHELF_OWNER_USER_ID`: the owner Auth user's UUID, not the Supabase dashboard account ID.
+4. Deploy only after these settings and the import are in place. Verify anonymous users can browse but cannot add, edit, delete, fill descriptions, or trigger genre suggestions, and verify the owner can sign in and edit.
+
+The snapshot is a copy, not automatic synchronization with the local SQLite database. After moving online, use the hosted site for edits or explicitly migrate new local changes. The supplied fonts are ignored by Git; they require appropriate web-embedding rights and deployment separately if the online site is to use them.
