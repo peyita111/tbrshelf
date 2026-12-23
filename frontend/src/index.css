@@ -114,7 +114,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 6px 8px 8px; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
 .details-scroll-hint { flex: 0 0 auto; margin: 0; padding-top: 4px; color: #9c8f80; font-size: 11px; text-align: right; }
 .shelf-inline-details .detail-heading { display: block; padding-top: 8px; }
-.shelf-inline-details .detail-heading h2 { margin-bottom: 0; font-size: clamp(26px, 2.6vw, 36px); line-height: 1.5; overflow-wrap: anywhere; }
+.shelf-inline-details .detail-heading h2 { margin-bottom: 0; line-height: 1.5; overflow-wrap: anywhere; }
 .shelf-inline-details .author-line { margin-top: 6px; }
 .shelf-inline-details .book-facts { gap: 14px 22px; margin-top: 18px; }
 .shelf-inline-details .genre-list { margin-top: 16px; }
@@ -149,7 +149,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .detail-heading { display: flex; justify-content: space-between; align-items: end; gap: 28px; }
 .detail-script { margin: 0 0 6px; color: var(--wine); font-family: "Wisteria Tale", Georgia, serif; font-size: 25px; line-height: 1; }
 .detail-heading h2, .edit-heading h2 { margin: 0; color: var(--ink); font-size: clamp(36px, 4.5vw, 58px); letter-spacing: -.025em; line-height: 1.03; }
-.detail-heading h2 { font-family: "Wisteria Tale", Georgia, serif; font-size: clamp(28px, 3vw, 42px); }
+.detail-heading h2 { font-family: "Wisteria Tale", Georgia, serif; font-size: 28px; }
 .author-line { margin: 7px 0 0; color: #806e60; font-size: 18px; }
 .book-facts { display: flex; flex-wrap: wrap; gap: 26px; }
 .book-facts div { display: grid; gap: 5px; }
@@ -220,7 +220,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .spine-author { font-size: 9px; }
   .shelf-inline-details { width: min(250px, 58vw); height: 330px; margin: 0 16px 0 12px; }
   .shelf-inline-details + .shelf-book { margin-left: 30px; }
-  .shelf-inline-details .detail-heading h2 { font-size: 23px; }
   .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }
   .book-details { padding-top: 35px; }
