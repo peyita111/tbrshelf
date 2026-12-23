@@ -64,6 +64,22 @@ def database_connection_string():
     return connection_string
 
 
+def log_database_connection_diagnostics():
+    """Log configuration checks without printing connection details or secrets."""
+    try:
+        database_url = urlsplit(os.getenv("DATABASE_URL") or "")
+        project_url = urlsplit(os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "")
+        project_ref = (project_url.hostname or "").split(".")[0]
+        expected_pooler_user = bool(project_ref) and database_url.username == f"postgres.{project_ref}"
+    except ValueError:
+        expected_pooler_user = False
+    password = os.getenv("DATABASE_PASSWORD") or ""
+    logging.getLogger(__name__).warning(
+        "Database connection checks: expected_pooler_user=%s, password_has_outer_whitespace=%s",
+        expected_pooler_user, bool(password) and password != password.strip(),
+    )
+
+
 def hosted_configuration():
     url = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
     key = os.getenv("SUPABASE_PUBLISHABLE_KEY") or os.getenv("VITE_SUPABASE_PUBLISHABLE_KEY") or ""
@@ -163,7 +179,11 @@ def connect_db():
             raise RuntimeError("Online bookshelf configuration is incomplete")
         import psycopg
         from psycopg.rows import dict_row
-        raw = psycopg.connect(database_connection_string(), row_factory=dict_row, sslmode="require", connect_timeout=10, prepare_threshold=None)
+        try:
+            raw = psycopg.connect(database_connection_string(), row_factory=dict_row, sslmode="require", connect_timeout=10, prepare_threshold=None)
+        except psycopg.OperationalError:
+            log_database_connection_diagnostics()
+            raise
         connection = PostgresConnection(raw)
     else:
         DATA_DIR.mkdir(parents=True, exist_ok=True)

@@ -80,6 +80,19 @@ class HostedAccessTests(unittest.TestCase):
         self.assertNotIn("not-a-valid-project-url", logs.output[0])
         self.assertNotIn("postgres://", logs.output[0])
 
+    def test_database_connection_checks_do_not_log_connection_details_or_password(self):
+        config = {
+            **CONFIG,
+            "DATABASE_URL": "postgresql://postgres.example:[YOUR-PASSWORD]@pooler.example/postgres",
+            "DATABASE_PASSWORD": " secret-password ",
+        }
+        with patch.dict(os.environ, config, clear=True), self.assertLogs("main", level="WARNING") as logs:
+            main.log_database_connection_diagnostics()
+        self.assertIn("expected_pooler_user=True", logs.output[0])
+        self.assertIn("password_has_outer_whitespace=True", logs.output[0])
+        self.assertNotIn("secret-password", logs.output[0])
+        self.assertNotIn("postgresql://", logs.output[0])
+
     def test_postgres_queries_use_null_safe_comparisons(self):
         raw = MagicMock()
         db = main.PostgresConnection(raw)
