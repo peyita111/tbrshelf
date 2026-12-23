@@ -42,9 +42,9 @@ Catalog lookup uses Google Books and Open Library. When a description is missing
 
 ## Version control
 
-The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code and product requirements. The local database, environment files, supplied fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
+The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code, product requirements, and the fonts used by the site. The local database, environment files, unused fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
 
-The interface uses the supplied fonts when they are available in `frontend/public/fonts/`. On a fresh checkout, add `Jessie Buckley.otf`, `Wisteria Tale.otf`, `Lovers in New York.otf`, and `Lovers in New York - Bold.otf` to that folder to use them; otherwise the interface uses its fallback fonts.
+The interface uses Jessie Buckley, Wisteria Tale, and Lovers in New York. Their font files are in `frontend/public/fonts/` and are included in the site build.
 
 ## Online bookshelf
 
@@ -60,4 +60,4 @@ The root `vercel.json` describes the Vite and FastAPI services. The hosted app u
    - `SHELF_OWNER_USER_ID`: the owner Auth user's UUID, not the Supabase dashboard account ID.
 4. Deploy only after these settings and the import are in place. Verify anonymous users can browse but cannot add, edit, delete, fill descriptions, or trigger genre suggestions, and verify the owner can sign in and edit.
 
-The snapshot is a copy, not automatic synchronization with the local SQLite database. After moving online, use the hosted site for edits or explicitly migrate new local changes. The supplied fonts are ignored by Git; they require appropriate web-embedding rights and deployment separately if the online site is to use them.
+The snapshot is a copy, not automatic synchronization with the local SQLite database. After moving online, use the hosted site for edits or explicitly migrate new local changes.

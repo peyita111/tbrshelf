@@ -14,9 +14,13 @@ frontend/.env*
 frontend/*.tsbuildinfo
 .pnpm-store/
 
-# Local design references and supplied font files
+# Local design references and unused font files
 inspo/
-frontend/public/fonts/
+frontend/public/fonts/*
+!frontend/public/fonts/Jessie Buckley.otf
+!frontend/public/fonts/Lovers in New York.otf
+!frontend/public/fonts/Lovers in New York - Bold.otf
+!frontend/public/fonts/Wisteria Tale.otf
 
 # Editor and operating system files
 .DS_Store
