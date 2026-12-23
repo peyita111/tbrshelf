@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ChangeEvent, FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
 import BookShelf3D from './BookShelf3D'
 import { matchesShelfSearch } from './bookSearch'
@@ -21,11 +21,6 @@ function displayYear(value: string | null) {
   return value.match(/\d{4}/)?.[0] ?? value
 }
 
-function spineSearchUrl(book: Book) {
-  const terms = [book.title, book.authors[0], book.isbn, 'book spine'].filter(Boolean).join(' ')
-  return `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(terms)}`
-}
-
 function descriptionAttemptKey(book: Book) {
   return `${book.id}:${book.title}:${book.metadata_source}:${book.metadata_id}:${book.isbn}:${book.authors.join('|')}`
 }
@@ -42,34 +37,6 @@ function matchingCatalogTitle(savedTitle: string, catalogTitle?: string) {
 function capitalizeTitleWords(title: string) {
   return title.toLocaleLowerCase().replace(/(^|[^\p{L}\p{M}\p{N}])(\p{L})/gu,
     (_match, separator: string, letter: string) => separator + letter.toLocaleUpperCase())
-}
-
-function resizeSpineImage(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (!file.type.startsWith('image/')) {
-      reject(new Error('Please choose an image file.'))
-      return
-    }
-    const url = URL.createObjectURL(file)
-    const image = new Image()
-    image.onload = () => {
-      URL.revokeObjectURL(url)
-      const scale = Math.min(1, 600 / image.naturalWidth, 1600 / image.naturalHeight)
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-      const context = canvas.getContext('2d')
-      if (!context) { reject(new Error('The image could not be prepared.')); return }
-      context.fillStyle = '#f5f1e8'
-      context.fillRect(0, 0, canvas.width, canvas.height)
-      context.drawImage(image, 0, 0, canvas.width, canvas.height)
-      const result = canvas.toDataURL('image/jpeg', 0.84)
-      if (result.length > 1_900_000) { reject(new Error('Please choose a smaller image.')); return }
-      resolve(result)
-    }
-    image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That image could not be opened.')) }
-    image.src = url
-  })
 }
 
 export default function App() {
@@ -102,7 +69,6 @@ export default function App() {
   const [editSynopsis, setEditSynopsis] = useState('')
   const [editGenres, setEditGenres] = useState('')
   const [editFormat, setEditFormat] = useState<BookFormat>('physical')
-  const [editSpineImage, setEditSpineImage] = useState('')
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
   const activeDescriptionLookups = useRef(new Set<string>())
@@ -309,32 +275,14 @@ export default function App() {
     setEditSynopsis(book.synopsis ?? '')
     setEditGenres(book.genre_tags.join(', '))
     setEditFormat(book.format)
-    setEditSpineImage(book.spine_image ?? '')
     setFormError('')
     setEditing(true)
     setMatches([])
   }
 
-  async function handleSpineFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    setFormError('')
-    try {
-      setEditSpineImage(await resizeSpineImage(file))
-    } catch (reason) {
-      setFormError(reason instanceof Error ? reason.message : 'The image could not be opened.')
-    }
-    event.target.value = ''
-  }
-
   async function saveDetails(event: FormEvent) {
     event.preventDefault()
     if (!selectedBook || !editingOriginal) return
-    const spine = editSpineImage.trim()
-    if (spine && !/^https?:\/\//i.test(spine) && !/^data:image\/(jpeg|png|webp);base64,/i.test(spine)) {
-      setFormError('Use a direct image link beginning with https://, or upload a photo.')
-      return
-    }
     setFormError('')
     const updates: Partial<Book> = {}
     const nextTitle = editTitle.trim() || editingOriginal.title
@@ -355,7 +303,6 @@ export default function App() {
       updates.genre_source = 'manual'
     }
     if (editFormat !== editingOriginal.format) updates.format = editFormat
-    if ((spine || null) !== editingOriginal.spine_image) updates.spine_image = spine || null
     if (!Object.keys(updates).length) { setEditing(false); return }
     try {
       const updated = await api.updateBook(selectedBook.id, updates)
@@ -447,7 +394,6 @@ export default function App() {
               {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
               <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
               <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
-              <div className="edit-wide spine-editor"><div><label>Spine image link<input type="text" value={editSpineImage.startsWith('data:') ? '' : editSpineImage} onChange={(event) => setEditSpineImage(event.target.value)} placeholder="Paste a direct image URL" /></label><p>Or upload a photo of the spine. <a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Search for one ↗</a></p><input className="file-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Upload a spine photo" onChange={(event) => void handleSpineFile(event)} />{editSpineImage && <button type="button" className="clear-image" onClick={() => setEditSpineImage('')}>Remove spine image</button>}</div>{editSpineImage && <img src={editSpineImage} alt="Spine image preview" className="spine-preview" />}</div>
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
@@ -471,7 +417,7 @@ export default function App() {
             <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : 'A description isn’t available yet. You can add one in Edit details.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
-            <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><a href={spineSearchUrl(selectedBook)} target="_blank" rel="noreferrer">Find a spine image ↗</a><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>
+            <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>
           </>}
         </article>
   ) : null

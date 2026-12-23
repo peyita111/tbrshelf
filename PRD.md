@@ -46,7 +46,7 @@ The MVP must let the user:
 
 - Header: a Wisteria Tale logo, large centered **TBR Shelf** title, compact title field with a format selector, and a quiet **Read shelf** control.
 - Format navigation: **All**, **Physical**, **ePub**, and **Audiobook**. All shows the complete TBR collection in one row.
-- Shelf stage: a horizontal row of every visible spine with the selected book pulled forward to show its cover. Use typographic spines unless the user supplies a spine image.
+- Shelf stage: a horizontal row of every visible spine with the selected book pulled forward to show its cover. Use typographic spines; previously saved spine images can still appear.
 - Detail area: synopsis, title, author, year, page count or audiobook runtime, and available genre chips beneath the shelf.
 - View controls: sort by recently added, title, author, or publication year; switch to a simple list view.
 
@@ -135,7 +135,7 @@ The interaction reference is [Otium Library](https://otium-library.com/): its si
 | `genre_tags` | No | Three AI-suggested or manually selected labels |
 | `genre_source` | Yes | `ai`, `catalog`, or `manual` |
 | `cover_url` | No | Use a local placeholder if missing or unavailable |
-| `spine_image` | No | User-supplied direct image link or a locally stored photo |
+| `spine_image` | No | Previously saved spine image, retained for existing books |
 | `isbn` | No | Useful for identifying the selected edition |
 | `metadata_source`, `metadata_id` | No | Provider name and provider record ID |
 | `added_at`, `updated_at` | Yes | Timestamps for sorting and local backup |
