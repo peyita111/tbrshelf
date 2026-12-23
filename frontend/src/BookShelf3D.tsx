@@ -18,7 +18,7 @@ const palettes = [
   { cover: '#b88b87', ink: '#342725', accent: '#f3dad1' },
 ]
 
-function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect, onSettled }: {
+function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
   book: Book
   layout: ShelfBookLayout
   marginLeft?: number
@@ -26,8 +26,10 @@ function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect
   reducedMotion: boolean
   onSelect: () => void
   onSettled: (id: string) => void
+  onTitleWidth: (id: string, width: number) => void
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null)
+  const titleRef = useRef<HTMLSpanElement>(null)
   const progress = useRef(selected ? 1 : 0)
   const [brokenSpine, setBrokenSpine] = useState(false)
   const [brokenCover, setBrokenCover] = useState(false)
@@ -35,6 +37,33 @@ function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect
   const number = numberFor(book.id)
   const palette = coverPalette ?? palettes[number % palettes.length]
   const { height, spineWidth, coverWidth, lean } = layout
+
+  useLayoutEffect(() => {
+    const title = titleRef.current
+    const face = title?.parentElement
+    if (!title || !face) {
+      onTitleWidth(book.id, 0)
+      return
+    }
+    let active = true
+    const measure = () => {
+      if (!active) return
+      const style = window.getComputedStyle(face)
+      const inset = ['padding-left', 'padding-right', 'border-left-width', 'border-right-width']
+        .reduce((sum, property) => sum + (parseFloat(style.getPropertyValue(property)) || 0), 4)
+      onTitleWidth(book.id, Math.ceil(Math.max(title.offsetWidth, title.scrollWidth) + inset))
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(title)
+    window.addEventListener('resize', measure)
+    void document.fonts?.ready.then(measure)
+    return () => {
+      active = false
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [book.id, book.title, book.spine_image, brokenSpine, height, onTitleWidth])
 
   useEffect(() => setBrokenSpine(false), [book.spine_image])
   useEffect(() => setBrokenCover(false), [book.cover_url])
@@ -107,7 +136,7 @@ function ShelfBook({ book, layout, marginLeft, selected, reducedMotion, onSelect
         ) : (
           <>
             <span className="spine-ornament">✳</span>
-            <span className="spine-title">{book.title}</span>
+            <span ref={titleRef} className="spine-title">{book.title}</span>
             <span className="spine-author">{book.authors[0] || 'TBR SHELF'}</span>
             <span className="spine-rule" />
           </>
@@ -164,9 +193,17 @@ export default function BookShelf3D({ books, selectedId, details, onSelect, onSt
   const lastWheelAt = useRef(0)
   const previousSelectedId = useRef(selectedId)
   const [movingIds, setMovingIds] = useState<Set<string>>(() => new Set())
+  const [titleWidths, setTitleWidths] = useState<Record<string, number>>({})
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 600px)').matches)
   const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const layouts = books.map((book, index) => shelfBookLayout(book, index, compact))
+  const layouts = books.map((book, index) => {
+    const layout = shelfBookLayout(book, index, compact)
+    return { ...layout, spineWidth: Math.max(layout.spineWidth, titleWidths[book.id] ?? 0) }
+  })
+
+  const updateTitleWidth = useCallback((id: string, width: number) => {
+    setTitleWidths((current) => current[id] === width ? current : { ...current, [id]: width })
+  }, [])
 
   useLayoutEffect(() => {
     const previous = previousSelectedId.current
@@ -234,7 +271,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect, onSt
             ? spacingBetween(layouts[index - 1], layouts[index], motion(previous.id), motion(book.id))
             : undefined
           return <Fragment key={book.id}>
-            <ShelfBook book={book} layout={layouts[index]} marginLeft={marginLeft} selected={book.id === selectedId} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} onSettled={finishMoving} />
+            <ShelfBook book={book} layout={layouts[index]} marginLeft={marginLeft} selected={book.id === selectedId} reducedMotion={reducedMotion} onSelect={() => onSelect(book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
             {book.id === selectedId && details && <InlineDetails>{details}</InlineDetails>}
           </Fragment>
         })}

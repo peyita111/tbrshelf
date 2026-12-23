@@ -38,7 +38,7 @@ test('upright and parallel books stay close together', () => {
 })
 
 test('neighboring books never overlap while opening or closing', () => {
-  const books = [layout(43, 205, -5), layout(76, 262, 5), layout(52, 265, 0), layout(92, 359, 4)]
+  const books = [layout(43, 205, -5), layout(76, 262, 5), layout(52, 265, 0), layout(92, 359, 4), layout(190, 205, -5), layout(453, 205, 5)]
   const progressValues = [0, .07, .23, .46, .73, .94, 1]
   for (const left of books) for (const right of books) {
     const margin = spacingBetween(left, right, 'moving', 'moving')
@@ -53,7 +53,7 @@ test('neighboring books never overlap while opening or closing', () => {
 })
 
 test('the turning cover stays within the space reserved for its book', () => {
-  for (const book of [layout(43, 205, -5), layout(60, 300, 5), layout(92, 359, 4)]) {
+  for (const book of [layout(43, 205, -5), layout(60, 300, 5), layout(92, 359, 4), layout(190, 205, -5), layout(453, 205, 5)]) {
     for (let step = 0; step <= 100; step++) {
       const progress = step / 100
       const reservedWidth = book.spineWidth + (book.coverWidth - book.spineWidth) * progress

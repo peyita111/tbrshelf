@@ -100,7 +100,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .spine-face::before { position: absolute; inset: 4px; border: 1px solid var(--book-accent); content: ''; opacity: .45; pointer-events: none; }
 .spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spine-ornament { position: relative; z-index: 1; color: var(--book-accent); font-family: Georgia, serif; font-size: 16px; line-height: 1; }
-.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: 17px; line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
+.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; overflow-wrap: anywhere; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: 17px; line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
 .spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
