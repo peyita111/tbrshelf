@@ -89,11 +89,12 @@ class AutomaticLookupTests(unittest.TestCase):
     def test_fallback_cover_requires_matching_identity_or_isbn(self):
         primary = {**MATCH, "cover_url": None, "isbn": None}
         candidate = {**MATCH, "provider": "Google Books", "authors": ["Other Author"], "isbn": None}
-        self.assertIsNone(main.google_cover_for_match(primary, [candidate], "The Sample Book"))
-        self.assertIsNotNone(main.google_cover_for_match(primary, [{**candidate, "authors": ["A. Writer"]}], "The Sample Book"))
+        self.assertIsNone(main.fallback_cover_for_match(primary, [candidate], "The Sample Book"))
+        self.assertIsNotNone(main.fallback_cover_for_match(primary, [{**candidate, "authors": ["A. Writer"]}], "The Sample Book"))
+        self.assertIsNotNone(main.fallback_cover_for_match(primary, [{**candidate, "provider": "Literal", "authors": ["A. Writer"]}], "The Sample Book"))
         exact = {**candidate, "isbn": "9780061120084"}
-        self.assertIsNotNone(main.google_cover_for_match(primary, [exact], "0061120081"))
-        self.assertIsNone(main.google_cover_for_match(primary, [exact], "9780140328721"))
+        self.assertIsNotNone(main.fallback_cover_for_match(primary, [exact], "0061120081"))
+        self.assertIsNone(main.fallback_cover_for_match(primary, [exact], "9780140328721"))
 
     def test_cover_choice_does_not_cancel_or_get_overwritten_by_lookup(self):
         book, tasks = self.add_book()
@@ -161,6 +162,89 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 503)
         self.assertIn("upload", error.exception.detail.lower())
 
+    def test_literal_search_parses_metadata_and_rejects_unsafe_cover_urls(self):
+        rows = [
+            {"title": "Silver Nitrate", "slug": "silver-nitrate-123", "cover": "https://assets.literal.club/cover/2/book.jpg",
+             "isbn13": "9780593355367", "publishedDate": "2023-07-18", "pageCount": 320,
+             "description": "A synopsis.", "authors": [{"name": "Silvia Moreno-Garcia"}]},
+            {"title": "Unsafe cover", "slug": "../unsafe", "cover": "javascript:alert(1)", "authors": []},
+        ]
+        with patch.object(main, "literal_query", return_value={"searchBookV2": rows}):
+            result = main.literal_books_search("Silver Nitrate")
+        self.assertEqual(result[0]["provider"], "Literal")
+        self.assertEqual(result[0]["authors"], ["Silvia Moreno-Garcia"])
+        self.assertEqual(result[0]["cover_url"], rows[0]["cover"])
+        self.assertEqual(result[0]["page_count"], 320)
+        self.assertIsNone(result[1]["cover_url"])
+        self.assertIsNone(result[1]["provider_id"])
+
+    def test_cover_picker_uses_available_catalogs_without_a_google_key(self):
+        literal = {**MATCH, "provider": "Literal", "provider_id": "sample-book", "cover_url": "https://assets.literal.club/cover/2/a.jpg"}
+        library = {**MATCH, "cover_url": "https://covers.openlibrary.org/b/id/456-L.jpg"}
+        unrelated = {**literal, "title": "Another book", "authors": ["Another author"], "cover_url": "https://assets.literal.club/cover/2/other.jpg"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(main, "literal_books_search", return_value=[literal, literal, unrelated]), patch.object(
+            main, "open_library_cover_search", return_value=[library]
+        ), patch.object(main, "google_books_search") as google, TestClient(main.app) as client:
+            response = client.get("/api/catalog/covers", params={"q": "The Sample Book", "author": "A. Writer"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([item["cover_url"] for item in response.json()], [literal["cover_url"], library["cover_url"]])
+        google.assert_not_called()
+
+    def test_cover_picker_survives_one_provider_failing_and_validates_isbn(self):
+        literal = {**MATCH, "provider": "Literal", "isbn": "0061120081", "cover_url": "https://assets.literal.club/cover/2/a.jpg"}
+        wrong = {**MATCH, "isbn": "9780140328721", "cover_url": "https://covers.openlibrary.org/b/id/999-L.jpg"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(main, "literal_books_search", return_value=[literal, wrong]), patch.object(
+            main, "open_library_cover_search", side_effect=URLError("offline")
+        ):
+            result = main.search_covers("9780061120084", "")
+            self.assertEqual([item["cover_url"] for item in result], [literal["cover_url"]])
+            with self.assertRaises(HTTPException) as error:
+                main.search_covers("9780061120085", "")
+        self.assertEqual(error.exception.status_code, 422)
+
+    def test_cover_picker_can_use_a_configured_google_key_if_other_catalogs_fail(self):
+        google_match = {**MATCH, "provider": "Google Books", "provider_id": "google-id",
+                        "cover_url": "https://books.google.com/books/content?id=google-id"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": "configured"}), patch.object(
+            main, "literal_books_search", side_effect=URLError("offline")
+        ), patch.object(main, "open_library_cover_search", side_effect=URLError("offline")), patch.object(
+            main, "google_books_search", return_value=[google_match]
+        ) as google:
+            self.assertEqual(main.search_covers("The Sample Book", "A. Writer"), [google_match])
+            google.assert_called_once_with("The Sample Book")
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(
+            main, "literal_books_search", side_effect=URLError("offline")
+        ), patch.object(main, "open_library_cover_search", side_effect=URLError("offline")):
+            with self.assertRaises(HTTPException) as error:
+                main.search_covers("The Sample Book", "A. Writer")
+        self.assertEqual(error.exception.status_code, 503)
+
+    def test_open_library_cover_picker_includes_edition_covers(self):
+        work = {**MATCH, "isbn": None}
+        editions = {"entries": [
+            {"key": "/books/OL456M", "title": "The Sample Book", "covers": [789], "publish_date": "2021", "isbn_13": ["9780061120084"]},
+            {"key": "/books/OL999M", "title": "No image", "covers": [-1]},
+        ]}
+        with patch.object(main, "open_library_search", return_value=[work]), patch.object(main, "fetch_json", return_value=editions):
+            matches = main.open_library_cover_search("The Sample Book")
+        self.assertEqual(len(matches), 2)
+        self.assertEqual(matches[1]["provider_id"], "/books/OL456M")
+        self.assertEqual(matches[1]["cover_url"], "https://covers.openlibrary.org/b/id/789-L.jpg?default=false")
+        self.assertEqual(matches[1]["isbn"], "9780061120084")
+
+    def test_new_book_can_use_literal_when_other_catalogs_are_down(self):
+        book, tasks = self.add_book("The Sample Book")
+        literal = {**MATCH, "provider": "Literal", "provider_id": "sample-book", "synopsis": "A synopsis.",
+                   "cover_url": "https://assets.literal.club/cover/2/a.jpg"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(main, "open_library_search", side_effect=URLError("offline")), patch.object(
+            main, "literal_books_search", return_value=[literal]
+        ):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["cover_url"], literal["cover_url"])
+        self.assertEqual(saved["metadata_source"], "Literal")
+        self.assertEqual(saved["synopsis_source_url"], "https://literal.club/book/sample-book")
+
     def test_undecided_book_can_move_formats_without_losing_its_details(self):
         tasks = BackgroundTasks()
         book = main.create_book(main.BookCreate(title="The Sample Book", format="undecided"), tasks)
@@ -208,7 +292,7 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertIsNone(main.choose_catalog_match("9780061120084", [wrong]))
         with patch.object(main, "google_books_search", return_value=[wrong]), patch.object(
             main, "open_library_search", return_value=[{**MATCH, "isbn": "0061120081"}]
-        ):
+        ), patch.object(main, "literal_books_search", return_value=[]):
             results = main.search_catalog("978-0-06-112008-4")
         self.assertEqual(len(results), 1)
         self.assertTrue(results[0]["query_matches_isbn"])
@@ -283,7 +367,7 @@ class AutomaticLookupTests(unittest.TestCase):
         other = {**MATCH, "title": "Other", "authors": ["Colette"]}
         with patch.object(main, "google_books_search", return_value=[]), patch.object(
             main, "open_library_search", return_value=[sido, other]
-        ):
+        ), patch.object(main, "literal_books_search", return_value=[]):
             matches = main.search_catalog("Sido Colette")
         self.assertTrue(matches[0]["query_matches_title_and_author"])
         self.assertFalse(matches[1]["query_matches_title_and_author"])
@@ -495,13 +579,16 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["spine_image"], "https://example.org/spine.jpg")
         self.assertIsNone(saved["cover_url"])
 
-    def test_color_proxy_only_fetches_google_books_cover_urls(self):
+    def test_color_proxy_only_fetches_trusted_catalog_cover_urls(self):
         blocked = [
             "http://books.google.com/books/content?id=1",
             "https://books.google.com.evil.example/books/content?id=1",
             "https://books.google.com:8443/books/content?id=1",
             "https://127.0.0.1/books/content?id=1",
             "https://books.google.com/another/path",
+            "https://assets.literal.club.evil.example/cover/2/a.jpg",
+            "https://assets.literal.club/not-a-cover/a.jpg",
+            "https://assets.literal.club/cover/2/a.svg",
         ]
         with patch.object(main, "build_opener") as opener:
             for url in blocked:
@@ -514,11 +601,12 @@ class AutomaticLookupTests(unittest.TestCase):
         response.__enter__.return_value = response
         response.headers.get_content_type.return_value = "image/jpeg"
         response.read.return_value = b"cover bytes"
-        with patch.object(main, "get_book", return_value={"cover_url": "https://books.google.com/books/content?id=1"}), patch.object(main, "build_opener") as opener:
-            opener.return_value.open.return_value = response
-            result = main.cover_for_color("book-id")
-        self.assertEqual(result.body, b"cover bytes")
-        self.assertEqual(result.media_type, "image/jpeg")
+        for url in ("https://books.google.com/books/content?id=1", "https://assets.literal.club/cover/2/a.jpg"):
+            with self.subTest(url=url), patch.object(main, "get_book", return_value={"cover_url": url}), patch.object(main, "build_opener") as opener:
+                opener.return_value.open.return_value = response
+                result = main.cover_for_color("book-id")
+            self.assertEqual(result.body, b"cover bytes")
+            self.assertEqual(result.media_type, "image/jpeg")
         self.assertIsNone(main.NoCoverRedirects().redirect_request(None, None, 302, "", {}, "https://example.org"))
 
 

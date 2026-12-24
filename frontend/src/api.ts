@@ -60,8 +60,11 @@ export const api = {
   deleteBook: (id: string) => request<void>(`/api/books/${id}`, { method: 'DELETE' }),
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
-  googleCovers: (query: string) =>
-    request<CatalogMatch[]>(`/api/catalog/google-covers?q=${encodeURIComponent(query)}`),
+  coverSearch: (query: string, author: string, signal?: AbortSignal) => {
+    const params = new URLSearchParams({ q: query })
+    if (author) params.set('author', author.slice(0, 150))
+    return request<CatalogMatch[]>(`/api/catalog/covers?${params}`, { signal })
+  },
   catalogDescription: (workId: string) =>
     request<{ synopsis: string | null; title: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
   fillDescription: (id: string) =>

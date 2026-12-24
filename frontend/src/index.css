@@ -220,9 +220,9 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .cover-results { display: grid; gap: 8px; margin-top: 12px; }
 .cover-results .section-label { margin: 0; }
 .cover-results > p:not(.section-label) { color: #827469; font-size: 13px; }
-.cover-result { display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: start; gap: 10px; border-top: 1px solid #e5dcd3; padding-top: 9px; }
-.cover-result-image { display: flex; width: 50px; min-height: 68px; align-items: center; justify-content: center; background: #eee7df; color: #958778; font-size: 11px; text-align: center; }
-.cover-result-image img { width: 100%; height: 68px; object-fit: contain; }
+.cover-result { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 10px; border-top: 1px solid #e5dcd3; padding-top: 9px; }
+.cover-result-image { display: flex; width: 72px; min-height: 100px; align-items: center; justify-content: center; background: #eee7df; color: #958778; font-size: 11px; text-align: center; }
+.cover-result-image img { width: 100%; height: 100px; object-fit: contain; }
 .cover-result strong, .cover-result small { display: block; overflow-wrap: anywhere; }
 .cover-result strong { color: #554840; font-size: 14px; font-weight: 400; }
 .cover-result small { margin-top: 3px; color: #8b7b6e; font-size: 12px; }

@@ -67,7 +67,7 @@ export function coverSourceForSampling(coverUrl: string, bookId: string) {
   }
   try {
     const url = new URL(coverUrl, window.location.href)
-    if (url.hostname === 'books.google.com') return api.coverForColorUrl(bookId)
+    if (url.hostname === 'books.google.com' || url.hostname === 'assets.literal.club') return api.coverForColorUrl(bookId)
     if (url.hostname === 'covers.openlibrary.org' && url.pathname.endsWith('-L.jpg')) {
       url.pathname = url.pathname.replace(/-L\.jpg$/, '-M.jpg')
       return url.toString()

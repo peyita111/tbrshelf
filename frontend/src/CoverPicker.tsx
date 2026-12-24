@@ -1,12 +1,28 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError } from './api'
 import { prepareCoverUpload } from './coverUpload'
 import type { Book, CatalogMatch } from './types'
 
-function googleBookLink(match: CatalogMatch) {
-  const query: Record<string, string> = match.provider_id ? { id: match.provider_id } : { q: [match.title, ...match.authors].join(' ') }
-  return `https://books.google.com/books?${new URLSearchParams(query)}`
+function catalogLink(match: CatalogMatch) {
+  if (match.provider === 'Google Books') {
+    const query: Record<string, string> = match.provider_id ? { id: match.provider_id } : { q: [match.title, ...match.authors].join(' ') }
+    return `https://books.google.com/books?${new URLSearchParams(query)}`
+  }
+  if (match.provider === 'Literal' && match.provider_id && /^[A-Za-z0-9-]+$/.test(match.provider_id)) return `https://literal.club/book/${match.provider_id}`
+  if (match.provider === 'Open Library' && match.provider_id && /^\/(works\/OL\d+W|books\/OL\d+M)$/.test(match.provider_id)) return `https://openlibrary.org${match.provider_id}`
+  return null
+}
+
+function CoverResult({ match, disabled, onChoose }: { match: CatalogMatch; disabled: boolean; onChoose: (url: string) => void }) {
+  const [broken, setBroken] = useState(false)
+  const link = catalogLink(match)
+  return <div className="cover-result">
+    <div className="cover-result-image">{match.cover_url && !broken ? <img src={match.cover_url} alt={`Cover of ${match.title}`} loading="lazy" onError={() => setBroken(true)} /> : <span>Cover unavailable</span>}</div>
+    <div><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'}{match.published_date ? ` · ${match.published_date.match(/\d{4}/)?.[0] ?? match.published_date}` : ''}{match.isbn ? ` · ISBN ${match.isbn}` : ''} · {match.provider}</small>
+      <div className="cover-result-actions"><button type="button" disabled={!match.cover_url || broken || disabled} onClick={() => match.cover_url && onChoose(match.cover_url)}>Use this cover</button>{link && <a href={link} target="_blank" rel="noreferrer">View on {match.provider} ↗</a>}</div>
+    </div>
+  </div>
 }
 
 export default function CoverPicker({ book, onUpdated, onClose }: {
@@ -14,7 +30,7 @@ export default function CoverPicker({ book, onUpdated, onClose }: {
   onUpdated: (updated: Book) => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState([book.title, book.authors[0]].filter(Boolean).join(' ').slice(0, 250))
+  const [query, setQuery] = useState(book.title.slice(0, 250))
   const [results, setResults] = useState<CatalogMatch[]>([])
   const [searched, setSearched] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -23,22 +39,46 @@ export default function CoverPicker({ book, onUpdated, onClose }: {
   const [error, setError] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [imageUrl, setImageUrl] = useState('')
+  const controller = useRef<AbortController | null>(null)
+  const cachedResults = useRef(new Map<string, CatalogMatch[]>())
+  const author = book.authors[0] ?? ''
 
-  async function search(event: FormEvent) {
-    event.preventDefault()
-    if (!query.trim() || searching) return
+  const findCovers = useCallback(async (value: string) => {
+    const term = value.trim()
+    if (!term) return
+    controller.current?.abort()
+    const nextController = new AbortController()
+    controller.current = nextController
     setSearching(true)
     setError('')
     setSearched(false)
     try {
-      setResults(await api.googleCovers(query.trim()))
+      const key = `${term.toLocaleLowerCase()}\n${author.toLocaleLowerCase()}`
+      let matches = cachedResults.current.get(key)
+      if (!matches) {
+        matches = await api.coverSearch(term, author, nextController.signal)
+        cachedResults.current.set(key, matches)
+      }
+      if (nextController.signal.aborted) return
+      setResults(matches)
       setSearched(true)
     } catch (reason) {
+      if (nextController.signal.aborted) return
       setResults([])
       setError(reason instanceof Error ? reason.message : 'Cover search is unavailable right now.')
     } finally {
-      setSearching(false)
+      if (!nextController.signal.aborted) setSearching(false)
     }
+  }, [author])
+
+  useEffect(() => {
+    void findCovers(book.title.slice(0, 250))
+    return () => controller.current?.abort()
+  }, [book.id, book.title, findCovers])
+
+  function search(event: FormEvent) {
+    event.preventDefault()
+    void findCovers(query)
   }
 
   async function saveCover(save: (current: Book) => Promise<Book>) {
@@ -105,15 +145,12 @@ export default function CoverPicker({ book, onUpdated, onClose }: {
       <label>Search by title, author, or ISBN<input value={query} onChange={(event) => setQuery(event.target.value)} maxLength={250} /></label>
       <button type="submit" disabled={!query.trim() || searching || saving || preparing}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
-    <div className="google-attribution"><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></div>
+    {searching && <p className="lookup-note" role="status">Looking for covers…</p>}
     {searched && <div className="cover-results">
-      <p className="section-label">Google Books search results</p>
-      {results.length ? results.map((match, index) => <div className="cover-result" key={`${match.provider_id}-${index}`}>
-        <div className="cover-result-image">{match.cover_url ? <img src={match.cover_url} alt={`Cover of ${match.title}`} /> : <span>No cover</span>}</div>
-        <div><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'}{match.published_date ? ` · ${match.published_date.match(/\d{4}/)?.[0] ?? match.published_date}` : ''}{match.isbn ? ` · ISBN ${match.isbn}` : ''}</small>
-          <div className="cover-result-actions"><button type="button" disabled={!match.cover_url || saving || preparing} onClick={() => match.cover_url && chooseCover(match.cover_url)}>Use this cover</button><a href={googleBookLink(match)} target="_blank" rel="noreferrer">View on Google Books ↗</a></div>
-        </div>
-      </div>) : <p>No results found. Try another title, author, or ISBN.</p>}
+      <p className="section-label">Choose an edition</p>
+      {results.length ? results.map((match, index) => <CoverResult key={`${match.provider}-${match.provider_id}-${match.cover_url}-${index}`} match={match} disabled={saving || preparing} onChoose={chooseCover} />)
+        : <p>No covers found. Try another title, author, or ISBN.</p>}
+      {results.some((match) => match.provider === 'Google Books' || match.cover_url?.startsWith('https://books.google.com/')) && <div className="google-attribution"><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></div>}
     </div>}
     <div className="cover-manual">
       <form onSubmit={upload}>

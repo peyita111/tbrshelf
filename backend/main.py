@@ -438,13 +438,15 @@ class NoCoverRedirects(HTTPRedirectHandler):
 
 @app.get("/api/books/{book_id}/cover-for-color")
 def cover_for_color(book_id: str):
-    """Make Google Books covers available to the local color sampler."""
+    """Make trusted catalog covers available to the color sampler."""
     url = get_book(book_id).get("cover_url") or ""
     try:
         parsed = urlsplit(url)
-        allowed = (parsed.scheme == "https" and parsed.hostname == "books.google.com"
-                   and parsed.port in (None, 443) and not parsed.username and not parsed.password
-                   and parsed.path == "/books/content")
+        trusted_path = ((parsed.hostname == "books.google.com" and parsed.path == "/books/content")
+                        or (parsed.hostname == "assets.literal.club"
+                            and re.fullmatch(r"/cover/\d+/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
+        allowed = (parsed.scheme == "https" and parsed.port in (None, 443)
+                   and not parsed.username and not parsed.password and bool(trusted_path))
     except ValueError:
         allowed = False
     if not allowed:
@@ -470,10 +472,12 @@ def update_book(book_id: str, payload: BookUpdate):
         raise HTTPException(status_code=400, detail="There are no changes to save.")
     if "synopsis" in updates:
         # A hand-edited description is no longer attributed to a catalog.
-        catalog_match = updates.get("metadata_source") in ("Open Library", "Google Books")
+        catalog_match = updates.get("metadata_source") in ("Open Library", "Google Books", "Literal")
         source = updates.get("metadata_source") if updates["synopsis"] and catalog_match else None
-        updates["synopsis_source"] = source if source in ("Open Library", "Google Books") else None
-        updates["synopsis_source_url"] = None
+        updates["synopsis_source"] = source
+        literal_slug = updates.get("metadata_id") or ""
+        updates["synopsis_source_url"] = ("https://literal.club/book/" + literal_slug
+                                           if source == "Literal" and re.fullmatch(r"[A-Za-z0-9-]{1,200}", literal_slug) else None)
         updates["synopsis_manually_edited"] = 0 if catalog_match else 1
     json_fields = {"authors", "genre_tags"}
     columns = []
@@ -776,7 +780,86 @@ def literal_query(query, variables):
     with urlopen(request, timeout=8) as response:
         result = json.loads(response.read().decode("utf-8"))
     data = result.get("data") if isinstance(result, dict) else None
+    if isinstance(result, dict) and result.get("errors") and not data:
+        raise ValueError("Literal could not complete the book search")
     return data if isinstance(data, dict) else {}
+
+
+def literal_books_search(query):
+    """Search Literal's public catalog without requiring an API key."""
+    fields = "title slug cover isbn10 isbn13 publishedDate pageCount description authors { name }"
+    requested_isbn = normalized_isbn(query)
+    if requested_isbn:
+        data = literal_query("query($isbn: String!) { bookByIsbn(isbn: $isbn) { " + fields + " } }", {"isbn": requested_isbn})
+        rows = [data["bookByIsbn"]] if data.get("bookByIsbn") else []
+    else:
+        data = literal_query("query($term: String!) { searchBookV2(query: $term) { " + fields + " } }", {"term": query})
+        rows = (data.get("searchBookV2") or [])[:20]
+
+    matches = []
+    for item in rows:
+        if not isinstance(item, dict) or not isinstance(item.get("title"), str):
+            continue
+        cover = item.get("cover") or ""
+        if isinstance(cover, str):
+            cover = cover.replace("http://", "https://", 1)
+            try:
+                parsed = urlsplit(cover)
+                if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.port not in (None, 443):
+                    cover = ""
+            except ValueError:
+                cover = ""
+        else:
+            cover = ""
+        isbn = next((value for value in (item.get("isbn13"), item.get("isbn10")) if normalized_isbn(value)), None)
+        if requested_isbn and not same_isbn(requested_isbn, isbn):
+            continue
+        slug = item.get("slug") or ""
+        page_count = item.get("pageCount")
+        matches.append({
+            "provider": "Literal", "provider_id": slug if re.fullmatch(r"[A-Za-z0-9-]{1,200}", slug) else None,
+            "title": item["title"],
+            "authors": [author["name"] for author in item.get("authors") or [] if isinstance(author, dict) and isinstance(author.get("name"), str)],
+            "published_date": item.get("publishedDate"),
+            "page_count": page_count if isinstance(page_count, int) and not isinstance(page_count, bool) and page_count > 0 else None,
+            "synopsis": plain_description(item.get("description")), "categories": [],
+            "cover_url": cover or None, "isbn": isbn,
+        })
+    return matches
+
+
+def open_library_cover_search(query):
+    """Offer actual edition covers as well as each work's main cover."""
+    works = open_library_search(query)
+    results = [work for work in works if work.get("cover_url")]
+    if normalized_isbn(query):
+        return results
+    candidates = [work for work in works if re.fullmatch(r"/works/OL\d+W", work.get("provider_id") or "")][:2]
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        futures = [executor.submit(fetch_json, "https://openlibrary.org" + work["provider_id"] + "/editions.json?limit=30") for work in candidates]
+        for work, future in zip(candidates, futures):
+            try:
+                editions = future.result().get("entries", [])
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError):
+                continue
+            for edition in editions:
+                if not isinstance(edition, dict):
+                    continue
+                key = edition.get("key") or ""
+                if not re.fullmatch(r"/books/OL\d+M", key):
+                    continue
+                cover_ids = [cover for cover in edition.get("covers") or [] if isinstance(cover, int) and not isinstance(cover, bool) and cover > 0]
+                if not cover_ids:
+                    continue
+                identifiers = (edition.get("isbn_13") or []) + (edition.get("isbn_10") or [])
+                isbn = next((value for value in identifiers if normalized_isbn(value)), None)
+                results.append({
+                    **work, "provider_id": key, "title": edition.get("title") or work["title"],
+                    "published_date": edition.get("publish_date") or work.get("published_date"),
+                    "cover_url": f"https://covers.openlibrary.org/b/id/{cover_ids[0]}-L.jpg?default=false",
+                    "isbn": isbn,
+                })
+    return results
 
 
 def literal_description(title, authors, isbn):
@@ -908,8 +991,11 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
     results = []
     errors = []
     successful_providers = 0
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        futures = [executor.submit(provider, query) for provider in (google_books_search, open_library_search)]
+    providers = [open_library_search, literal_books_search]
+    if os.getenv("GOOGLE_BOOKS_API_KEY"):
+        providers.insert(0, google_books_search)
+    with ThreadPoolExecutor(max_workers=len(providers)) as executor:
+        futures = [executor.submit(provider, query) for provider in providers]
         for future in futures:
             try:
                 results.extend(future.result())
@@ -924,8 +1010,66 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
     return [
         {**item, "query_matches_title_and_author": bool(matching_query_authors(query, item)),
          "query_matches_isbn": bool(requested_isbn and same_isbn(requested_isbn, item.get("isbn")))}
-        for item in results[:12]
+        for item in results[:32]
     ]
+
+
+@app.get("/api/catalog/covers")
+def search_covers(q: str = Query(min_length=1, max_length=250), author: str = Query(default="", max_length=150)):
+    query = q.strip()
+    if not query:
+        return []
+    if looks_like_isbn(query) and not normalized_isbn(query):
+        raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
+    providers = [literal_books_search, open_library_cover_search]
+    if os.getenv("GOOGLE_BOOKS_API_KEY"):
+        providers.append(google_books_search)
+    matches = []
+    successful = 0
+    with ThreadPoolExecutor(max_workers=len(providers)) as executor:
+        futures = [executor.submit(provider, query) for provider in providers]
+        for future in futures:
+            try:
+                matches.extend(future.result())
+                successful += 1
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError, TypeError, AttributeError):
+                pass
+    if not successful:
+        raise HTTPException(status_code=503, detail="Cover search is unavailable right now. You can upload an image instead.")
+    requested_isbn = normalized_isbn(query)
+    author_name = normalized_title(author)
+    target = normalized_title(query)
+
+    def has_author(item):
+        return bool(author_name and any(author_name in name or name in author_name
+                                        for name in (normalized_title(value) for value in item.get("authors") or []) if name))
+
+    # When we know the book's author and have a clear title match, avoid filling
+    # the picker with unrelated titles that happen to share one search word.
+    if author_name and any(normalized_title(item.get("title")) == target and has_author(item) for item in matches):
+        matches = [item for item in matches if (
+            (normalized_title(item.get("title")) == target or normalized_title(item.get("title")).startswith(target + " "))
+            and (has_author(item) or not item.get("authors"))
+        )]
+
+    def relevance(item):
+        title = normalized_title(item.get("title"))
+        return (bool(requested_isbn and same_isbn(requested_isbn, item.get("isbn"))),
+                bool(matching_query_authors(query, item)), title == target,
+                has_author(item),
+                SequenceMatcher(None, target, title).ratio())
+
+    unique = []
+    seen = set()
+    for item in sorted(matches, key=relevance, reverse=True):
+        cover = item.get("cover_url")
+        if not cover or cover in seen or (requested_isbn and not same_isbn(requested_isbn, item.get("isbn"))):
+            continue
+        seen.add(cover)
+        unique.append(item)
+        if len(unique) >= 30:
+            break
+    return unique
 
 
 @app.get("/api/catalog/google-covers")
@@ -1010,14 +1154,14 @@ def choose_catalog_match(title, matches):
     return close[0] if close else None
 
 
-def google_cover_for_match(match, candidates, requested_title):
+def fallback_cover_for_match(match, candidates, requested_title):
     """Only borrow a cover when an ISBN or title and author establish the same book."""
     requested_isbn = normalized_isbn(requested_title)
     primary_isbn = requested_isbn or normalized_isbn(match.get("isbn"))
     title = normalized_title(match.get("title"))
     authors = {normalized_title(author) for author in (match.get("authors") or []) if normalized_title(author)}
     for candidate in candidates:
-        if candidate.get("provider") != "Google Books" or not candidate.get("cover_url"):
+        if candidate.get("provider") not in ("Google Books", "Literal") or not candidate.get("cover_url"):
             continue
         candidate_isbn = normalized_isbn(candidate.get("isbn"))
         if primary_isbn and candidate_isbn:
@@ -1044,8 +1188,11 @@ def enrich_new_book(book_id, title):
             status = "not_found"
         else:
             if not match.get("cover_url"):
-                match = {**match, "cover_url": google_cover_for_match(match, candidates, title)}
-            description = ({"synopsis": match["synopsis"], "source": match["provider"], "url": None}
+                match = {**match, "cover_url": fallback_cover_for_match(match, candidates, title)}
+            literal_slug = match.get("provider_id") or ""
+            source_url = ("https://literal.club/book/" + literal_slug
+                          if match.get("provider") == "Literal" and re.fullmatch(r"[A-Za-z0-9-]{1,200}", literal_slug) else None)
+            description = ({"synopsis": match["synopsis"], "source": match["provider"], "url": source_url}
                            if match.get("synopsis") else find_description(
                                match.get("title"), match.get("authors"), match.get("isbn"),
                                match.get("provider"), match.get("provider_id")))
