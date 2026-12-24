@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent } from 'react'
+import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { coverSourceForSampling, paletteForCover } from './coverPalette'
 import type { Book } from './types'
 
 type Point = { x: number; y: number }
 
-export default function CoverColorPicker({ book, value, onChange }: {
+export default function CoverColorPicker({ book, value, onChange, compact = false, actions }: {
   book: Pick<Book, 'id' | 'title' | 'cover_url'>
   value: string | null
   onChange: (color: string | null) => void
+  compact?: boolean
+  actions?: ReactNode
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'unavailable'>('loading')
@@ -76,9 +78,9 @@ export default function CoverColorPicker({ book, value, onChange }: {
     setPoint((current) => ({ x: Math.max(0, Math.min(1, (current?.x ?? .5) + direction.x)), y: Math.max(0, Math.min(1, (current?.y ?? .5) + direction.y)) }))
   }
 
-  return <fieldset className="spine-color-picker">
+  return <fieldset className={`spine-color-picker${compact ? ' spine-color-picker--compact' : ''}`}>
     <legend>Spine color</legend>
-    <p>Tap a spot on the cover to choose its color, or pick a color below.</p>
+    <p>Tap the cover or choose a color.</p>
     <div className="cover-color-layout">
       <div>
         <button type="button" className="cover-color-target" onClick={chooseFromCover} onKeyDown={movePoint} disabled={status !== 'ready'}
@@ -86,11 +88,12 @@ export default function CoverColorPicker({ book, value, onChange }: {
           <canvas ref={canvasRef} aria-hidden="true" />
           {point && status === 'ready' && <span className="cover-color-marker" style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%` }} aria-hidden="true" />}
         </button>
-        {status !== 'ready' && <small>{status === 'loading' ? 'Loading cover…' : 'Cover sampling is unavailable.'}</small>}
       </div>
       <div className="cover-color-controls">
-        <label>Choose a color<input type="color" aria-label="Choose a custom spine color" value={value ?? autoColor ?? '#b88b87'} onChange={(event) => onChange(event.target.value)} /></label>
-        <button type="button" className="text-button" onClick={() => { onChange(null); setPoint(null) }} disabled={value === null}>Use automatic cover color</button>
+        <label>{compact ? 'Color' : 'Choose a color'}<input type="color" aria-label="Choose a custom spine color" value={value ?? autoColor ?? '#b88b87'} onChange={(event) => onChange(event.target.value)} /></label>
+        <button type="button" className="text-button" onClick={() => { onChange(null); setPoint(null) }} disabled={value === null}>{compact ? 'Automatic color' : 'Use automatic cover color'}</button>
+        {actions}
+        {status !== 'ready' && <small>{status === 'loading' ? 'Loading cover…' : 'Cover sampling is unavailable.'}</small>}
         <small>{value ? `Selected ${value.toUpperCase()}` : autoColor ? 'Using the cover color' : 'Using an automatic shelf color'}</small>
       </div>
     </div>

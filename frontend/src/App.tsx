@@ -100,6 +100,7 @@ export default function App() {
   const [editSynopsis, setEditSynopsis] = useState('')
   const [editGenres, setEditGenres] = useState('')
   const [editSpineColor, setEditSpineColor] = useState<string | null>(null)
+  const [editSpineOnly, setEditSpineOnly] = useState(false)
   const [editFormat, setEditFormat] = useState<BookFormat>('physical')
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
@@ -113,7 +114,6 @@ export default function App() {
   const coverPickerRef = useRef<HTMLDivElement>(null)
   const moreActionsRef = useRef<HTMLDetailsElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
-  const spineColorRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => { editingRef.current = editing }, [editing])
 
@@ -249,7 +249,8 @@ export default function App() {
   const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
     ? matchingCatalogTitle(selectedBook.title, catalogTitles[selectedBook.metadata_id])
     : selectedBook?.title ?? ''
-  const coverSourceLink = googleCoverPage(selectedBook?.cover_url ?? null)
+  const googleSourceLink = googleCoverPage(selectedBook?.cover_url ?? null) || (selectedBook && (selectedBook.metadata_source === 'Google Books' || selectedBook.synopsis_source === 'Google Books')
+    ? `https://books.google.com/books?${new URLSearchParams(selectedBook.metadata_source === 'Google Books' && selectedBook.metadata_id ? { id: selectedBook.metadata_id } : { q: [selectedBook.title, ...selectedBook.authors].join(' ') })}` : null)
 
   useEffect(() => {
     if (selectedId && !selectedBook) { setSelectedId(null); setEditing(false); setMatches([]) }
@@ -460,12 +461,11 @@ export default function App() {
     setEditGenres(book.genre_tags.join(', '))
     setEditSpineColor(book.spine_color ?? null)
     setEditFormat(book.format)
+    setEditSpineOnly(focusSpine)
     setFormError('')
     setEditing(true)
     setMatches([])
-    if (focusSpine) window.requestAnimationFrame(() => spineColorRef.current?.scrollIntoView({
-      block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-    }))
+    if (focusSpine) window.requestAnimationFrame(() => detailsRef.current?.scrollTo({ top: 0, behavior: 'auto' }))
   }
 
   async function saveDetails(event: FormEvent) {
@@ -480,17 +480,19 @@ export default function App() {
     const nextRuntime = editRuntime ? Number(editRuntime) : null
     const nextSynopsis = editSynopsis.trim() || null
     const nextGenres = editGenres.split(',').map((value) => value.trim()).filter(Boolean).slice(0, 3)
-    if (nextTitle !== editingOriginal.title) updates.title = nextTitle
-    if (editAuthor !== editingOriginal.authors.join(', ')) updates.authors = nextAuthors
-    if (nextYear !== editingOriginal.published_date) updates.published_date = nextYear
-    if (nextPages !== editingOriginal.page_count) updates.page_count = nextPages
-    if (nextRuntime !== editingOriginal.runtime_minutes) updates.runtime_minutes = nextRuntime
-    if (nextSynopsis !== editingOriginal.synopsis) updates.synopsis = nextSynopsis
-    if (editGenres !== editingOriginal.genre_tags.join(', ')) {
-      updates.genre_tags = nextGenres
-      updates.genre_source = 'manual'
+    if (!editSpineOnly) {
+      if (nextTitle !== editingOriginal.title) updates.title = nextTitle
+      if (editAuthor !== editingOriginal.authors.join(', ')) updates.authors = nextAuthors
+      if (nextYear !== editingOriginal.published_date) updates.published_date = nextYear
+      if (nextPages !== editingOriginal.page_count) updates.page_count = nextPages
+      if (nextRuntime !== editingOriginal.runtime_minutes) updates.runtime_minutes = nextRuntime
+      if (nextSynopsis !== editingOriginal.synopsis) updates.synopsis = nextSynopsis
+      if (editGenres !== editingOriginal.genre_tags.join(', ')) {
+        updates.genre_tags = nextGenres
+        updates.genre_source = 'manual'
+      }
+      if (editFormat !== editingOriginal.format) updates.format = editFormat
     }
-    if (editFormat !== editingOriginal.format) updates.format = editFormat
     if (editSpineColor !== (editingOriginal.spine_color ?? null)) updates.spine_color = editSpineColor
     if (!Object.keys(updates).length) { setEditing(false); return }
     try {
@@ -603,26 +605,32 @@ export default function App() {
   const bookDetails = selectedBook ? (
     <article ref={detailsRef} className="book-details" aria-live="polite" tabIndex={0} aria-label={`Details for ${selectedBook.title}`}>
           <div className="book-details-top"><button type="button" onClick={closeBook} aria-label="Close book details">{editing ? 'Close book ×' : 'Close ×'}</button></div>
-          {editing ? <form onSubmit={saveDetails} className="edit-form">
-            <div className="edit-heading"><div><p className="detail-script">make it yours</p><h2>Edit book details</h2></div><button type="button" className="close-edit" onClick={() => setEditing(false)}>Cancel edit ×</button></div>
-            <div className="edit-grid">
-              <label>Title<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} required /></label>
-              <label>Author<input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder="Separate authors with commas" /></label>
-              <label>Format<select value={editFormat} onChange={(event) => setEditFormat(event.target.value as BookFormat)}>{formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}</select></label>
-              <label>Published<input value={editYear} onChange={(event) => setEditYear(event.target.value)} placeholder="Year or full date" /></label>
-              {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
-              <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
-              <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
-              <div ref={spineColorRef} className="edit-wide"><CoverColorPicker book={editingOriginal ?? selectedBook} value={editSpineColor} onChange={setEditSpineColor} /></div>
-            </div>
-            {formError && <p className="form-error" role="alert">{formError}</p>}
-            <div className="edit-actions"><button className="primary-button" type="submit">Save changes</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
+          {editing ? <form onSubmit={saveDetails} className={`edit-form${editSpineOnly ? ' edit-form--color' : ''}`}>
+            {editSpineOnly ? <>
+              <CoverColorPicker book={editingOriginal ?? selectedBook} value={editSpineColor} onChange={setEditSpineColor} compact actions={<div className="color-edit-actions"><button className="primary-button" type="submit">Save</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>} />
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+            </> : <>
+              <div className="edit-heading"><div><p className="detail-script">make it yours</p><h2>Edit book details</h2></div><button type="button" className="close-edit" onClick={() => setEditing(false)}>Cancel edit ×</button></div>
+              <div className="edit-grid">
+                <label>Title<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} required /></label>
+                <label>Author<input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder="Separate authors with commas" /></label>
+                <label>Format<select value={editFormat} onChange={(event) => setEditFormat(event.target.value as BookFormat)}>{formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}</select></label>
+                <label>Published<input value={editYear} onChange={(event) => setEditYear(event.target.value)} placeholder="Year or full date" /></label>
+                {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
+                <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
+                <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
+                <div className="edit-wide"><CoverColorPicker book={editingOriginal ?? selectedBook} value={editSpineColor} onChange={setEditSpineColor} /></div>
+              </div>
+              {formError && <p className="form-error" role="alert">{formError}</p>}
+              <div className="edit-actions"><button className="primary-button" type="submit">Save changes</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
+            </>}
           </form> : <>
             <div className="detail-heading">
               <div>
                 <p className="detail-script">{selectedBook.status === 'read' ? 'a story finished' : selectedBook.status === 'reading' ? 'currently reading' : 'on your list'}</p>
                 <h2>{capitalizeTitleWords(openBookTitle)}</h2>
                 <p className="author-line">{selectedBook.authors.length ? `by ${selectedBook.authors.join(', ')}` : 'Author to be added'}</p>
+                {googleSourceLink && <a className="cover-attribution" href={googleSourceLink} target="_blank" rel="noreferrer" aria-label="View this book on Google Books"><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></a>}
               </div>
               <div className="book-facts">
                 <div><span>Published</span><strong>{displayYear(selectedBook.published_date)}</strong></div>
@@ -644,9 +652,7 @@ export default function App() {
             {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found.{canEdit && ' You can search for a match or add details yourself.'}</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now.{canEdit && ' You can try the search below.'}</p>}
             {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
-            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
-            {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
-            {coverSourceLink && <p className="source-note cover-source">Cover from <a href={coverSourceLink} target="_blank" rel="noreferrer">Google Books ↗</a><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></p>}
+            <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p></div>
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span></button>)}</div>}
             {canEdit && <div className="detail-actions">
               <button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details</button>
