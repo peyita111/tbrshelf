@@ -7,7 +7,7 @@ import CoverColorPicker from './CoverColorPicker'
 import CoverPicker from './CoverPicker'
 import { matchesShelfSearch } from './bookSearch'
 import { isbnVariants, looksLikeIsbn } from './isbn'
-import { booksForThemes, themesForBooks } from './moods'
+import { booksForMood, booksWithoutMoods, moodsForBooks } from './moods'
 import { chooseRandomBook } from './recommendation'
 import { shelfWrites } from './shelfSync'
 import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
@@ -67,8 +67,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [recommendationId, setRecommendationId] = useState<string | null>(null)
   const [brokenRecommendationCover, setBrokenRecommendationCover] = useState<string | null>(null)
-  const [selectedThemes, setSelectedThemes] = useState<string[]>([])
-  const [showAllThemes, setShowAllThemes] = useState(false)
+  const [selectedMood, setSelectedMood] = useState<string | null>(null)
+  const [selectedMoodTheme, setSelectedMoodTheme] = useState<string | null>(null)
+  const [showUnthemed, setShowUnthemed] = useState(false)
   const [brokenMoodCovers, setBrokenMoodCovers] = useState<Set<string>>(() => new Set())
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(true)
@@ -238,9 +239,13 @@ export default function App() {
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
   const recommendedBook = books.find((book) => book.id === recommendationId && book.status === 'to_read') ?? null
   const hasUnreadBooks = books.some((book) => book.status === 'to_read')
-  const themes = useMemo(() => themesForBooks(books), [books])
-  const moodBooks = useMemo(() => booksForThemes(books, selectedThemes), [books, selectedThemes])
-  const visibleThemes = showAllThemes ? themes : themes.filter((theme, index) => index < 18 || selectedThemes.includes(theme.key))
+  const moods = useMemo(() => moodsForBooks(books), [books])
+  const unthemedBooks = useMemo(() => booksWithoutMoods(books), [books])
+  const activeMood = moods.find((mood) => mood.key === selectedMood) ?? null
+  const activeTheme = activeMood?.themes.find((theme) => theme.key === selectedMoodTheme) ?? null
+  const moodBooks = useMemo(() => showUnthemed ? booksWithoutMoods(books)
+    : activeMood ? booksForMood(books, activeMood.key, activeTheme?.key ?? null) : [],
+  [books, showUnthemed, activeMood?.key, activeTheme?.key])
   const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
     ? matchingCatalogTitle(selectedBook.title, catalogTitles[selectedBook.metadata_id])
     : selectedBook?.title ?? ''
@@ -334,8 +339,10 @@ export default function App() {
     })
   }
 
-  function toggleTheme(key: string) {
-    setSelectedThemes((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
+  function chooseMood(key: string) {
+    setSelectedMood((current) => current === key && !showUnthemed ? null : key)
+    setSelectedMoodTheme(null)
+    setShowUnthemed(false)
   }
 
   function moveSelection(direction: number) {
@@ -743,27 +750,34 @@ export default function App() {
       {!showRead && <section className="mood-section" aria-labelledby="mood-heading">
         <p className="section-label">FIND A STORY FOR RIGHT NOW</p>
         <h2 id="mood-heading">What are you in the mood for?</h2>
-        <p className="mood-note">Choose themes already on your unread shelf.</p>
-        {themes.length > 0 ? <>
-          <div className="mood-themes" role="group" aria-label="Choose one or more themes">
-            {visibleThemes.map((theme) => <button type="button" key={theme.key} className={selectedThemes.includes(theme.key) ? 'active' : ''}
-              aria-pressed={selectedThemes.includes(theme.key)} onClick={() => toggleTheme(theme.key)}>{theme.label}<span>{theme.count}</span></button>)}
+        <p className="mood-note">Pick a category to explore themes and books on your TBR.</p>
+        {moods.length > 0 && <div className="mood-categories" role="group" aria-label="Choose a category">
+          {moods.map((mood) => <button type="button" key={mood.key} className={activeMood?.key === mood.key && !showUnthemed ? 'active' : ''}
+            aria-pressed={activeMood?.key === mood.key && !showUnthemed} onClick={() => chooseMood(mood.key)}>{mood.label}<span>{mood.count}</span></button>)}
+        </div>}
+        {!loading && !moods.length && <p className="choose-empty">Add genres to your unread books to explore them by mood.</p>}
+        {unthemedBooks.length > 0 && <div className="mood-actions"><button type="button" className="text-button" aria-pressed={showUnthemed} onClick={() => {
+          setSelectedMood(null); setSelectedMoodTheme(null); setShowUnthemed((current) => !current)
+        }}>{showUnthemed ? 'Hide books without themes ↑' : `Books without themes (${unthemedBooks.length}) ↓`}</button></div>}
+        {activeMood && !showUnthemed && <div className="mood-explore">
+          <p className="mood-subheading">Explore {activeMood.label}</p>
+          <div className="mood-themes" role="group" aria-label={`Themes in ${activeMood.label}`}>
+            <button type="button" className={!activeTheme ? 'active' : ''} aria-pressed={!activeTheme} onClick={() => setSelectedMoodTheme(null)}>All <span>{activeMood.count}</span></button>
+            {activeMood.themes.map((theme) => <button type="button" key={theme.key} className={activeTheme?.key === theme.key ? 'active' : ''}
+              aria-pressed={activeTheme?.key === theme.key} onClick={() => setSelectedMoodTheme(theme.key)}>{theme.label}<span>{theme.count}</span></button>)}
           </div>
-          <div className="mood-actions">
-            {themes.length > 18 && <button type="button" className="text-button" aria-expanded={showAllThemes} onClick={() => setShowAllThemes((current) => !current)}>{showAllThemes ? 'Show fewer themes ↑' : `Show all ${themes.length} themes ↓`}</button>}
-            {selectedThemes.length > 0 && <button type="button" className="text-button" onClick={() => setSelectedThemes([])}>Clear selection ×</button>}
-          </div>
-          <div className="mood-results" aria-live="polite">
-            {selectedThemes.length > 0 && <>
-              <p className="mood-result-count">{moodBooks.length ? `${moodBooks.length} ${moodBooks.length === 1 ? 'book' : 'books'} for this mood` : 'No unread books match every selected theme yet. Try removing one.'}</p>
-              {editing && <p className="choose-empty">Save or cancel your edits before opening a book.</p>}
-              {moodBooks.length > 0 && <div className="mood-book-grid">{moodBooks.map((book) => <button type="button" className="mood-book" key={book.id} onClick={() => openDiscoveryBook(book)} disabled={editing}>
-                <span className="mood-book-cover">{book.cover_url && !brokenMoodCovers.has(book.cover_url) ? <img src={api.coverUrl(book.cover_url)} alt="" onError={() => setBrokenMoodCovers((current) => new Set(current).add(book.cover_url!))} /> : <span aria-hidden="true">✳</span>}</span>
-                <span className="mood-book-copy"><strong>{capitalizeTitleWords(book.title)}</strong><small>{book.authors.join(', ') || 'Author to be added'}</small></span>
-              </button>)}</div>}
-            </>}
-          </div>
-        </> : !loading && <p className="choose-empty">Add genres to your unread books to explore them by mood.</p>}
+        </div>}
+        <div className="mood-results" aria-live="polite">
+          {(activeMood || showUnthemed) && <>
+            <p className="mood-result-count">{showUnthemed ? `These books don’t have a clear theme yet.${canEdit ? ' Add a genre such as Horror or Romance in Edit details to include them.' : ''}`
+              : `${moodBooks.length} ${moodBooks.length === 1 ? 'book' : 'books'}${activeTheme ? ` · ${activeTheme.label}` : ''}`}</p>
+            {editing && <p className="choose-empty">Save or cancel your edits before opening a book.</p>}
+            {moodBooks.length > 0 && <div className="mood-book-grid">{moodBooks.map((book) => <button type="button" className="mood-book" key={book.id} onClick={() => openDiscoveryBook(book)} disabled={editing}>
+              <span className="mood-book-cover">{book.cover_url && !brokenMoodCovers.has(book.cover_url) ? <img src={api.coverUrl(book.cover_url)} alt="" onError={() => setBrokenMoodCovers((current) => new Set(current).add(book.cover_url!))} /> : <span aria-hidden="true">✳</span>}</span>
+              <span className="mood-book-copy"><strong>{capitalizeTitleWords(book.title)}</strong><small>{book.authors.join(', ') || 'Author to be added'}</small></span>
+            </button>)}</div>}
+          </>}
+        </div>
       </section>}
       <footer className="page-footer"><span>✳</span> a little shelf, just for you <span>✳</span></footer>
     </main>

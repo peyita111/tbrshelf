@@ -306,6 +306,14 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .mood-section h2 { margin: 0; padding: .45em 0 .7em; font-size: clamp(25px, 3vw, 36px); line-height: 1.6; }
 .mood-note, .mood-result-count { color: #8d7e70; font-size: 15px; }
 .mood-note { margin: 0 0 22px; }
+.mood-categories { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+.mood-categories button { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #cbbcaf; background: #fbfaf7; color: #624a43; padding: 10px 14px; font-size: 15px; line-height: 1.2; }
+.mood-categories button:hover { border-color: #a87572; }
+.mood-categories button.active { border-color: var(--wine); background: var(--wine); color: #fffaf3; }
+.mood-categories button span { color: #a89786; font-size: 11px; }
+.mood-categories button.active span { color: #ead1c7; }
+.mood-explore { border-top: 1px solid var(--line); margin: 24px auto 0; padding-top: 20px; }
+.mood-subheading { margin: 0 0 14px; color: #715c51; font-size: 16px; }
 .mood-themes { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
 .mood-themes button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #d4c9bc; border-radius: 999px; background: #fbfaf7; color: #6b4b43; padding: 8px 13px; font-size: 14px; line-height: 1.2; }
 .mood-themes button:hover { border-color: #a87572; }
@@ -320,7 +328,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .mood-book-cover { display: flex; width: 50px; height: 72px; flex: 0 0 auto; align-items: center; justify-content: center; background: #e8ddd0; color: var(--wine); }
 .mood-book-cover img { width: 100%; height: 100%; object-fit: cover; }
 .mood-book-copy { display: grid; min-width: 0; gap: 5px; }
-.mood-book-copy strong { overflow-wrap: anywhere; font-family: "Wisteria Tale", Georgia, serif; font-size: 19px; font-weight: 400; line-height: 1.3; }
+.mood-book-copy strong { overflow-wrap: anywhere; font-family: "IM Fell DW Pica", Georgia, serif; font-size: 15px; font-weight: 400; line-height: 1.3; }
 .mood-book-copy small { overflow-wrap: anywhere; color: #8d7e70; font-size: 12px; }
 .page-footer { display: flex; justify-content: center; gap: 12px; padding: 35px 0; color: #9f8d7d; font-family: "Wisteria Tale", Georgia, serif; font-size: 20px; }
 .page-footer span { color: #b47b60; font-family: Georgia, serif; font-size: 12px; }
@@ -376,7 +384,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .mood-book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mood-book { gap: 7px; padding: 7px; }
   .mood-book-cover { width: 42px; height: 62px; }
-  .mood-book-copy strong { font-size: 17px; }
+  .mood-book-copy strong { font-size: 14px; }
 }
 
 @media (max-width: 380px) {
