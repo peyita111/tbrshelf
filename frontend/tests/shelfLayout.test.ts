@@ -59,7 +59,7 @@ test('candles and the dog stay on the shelf while other trinkets can sit on book
     assert.equal(ornamentsCanGoOnStack([item]), false)
     assert.equal(ornamentsCanGoOnStack(['star', item]), false)
   }
-  for (const item of ['orchid', 'plant-spotted', 'star', 'apple', 'ladybug', 'caterpillar', 'mushrooms', 'hummingbird-vase']) {
+  for (const item of ['orchid', 'plant-spotted', 'star', 'apple', 'ladybug', 'caterpillar', 'mushrooms', 'die', 'hummingbird-vase']) {
     assert.equal(ornamentsCanGoOnStack([item]), true)
   }
 })

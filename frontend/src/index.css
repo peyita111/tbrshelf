@@ -148,6 +148,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-ornament img.shelf-ornament--ladybug { max-height: 23px; }
 .shelf-ornament img.shelf-ornament--caterpillar { max-height: 20px; }
 .shelf-ornament img.shelf-ornament--mushrooms { max-height: 44px; }
+.shelf-ornament img.shelf-ornament--die { max-height: 38px; transform: translateY(9%); }
 .shelf-ornament--on-stack { height: auto; padding: 0 8px; }
 .shelf-ornament--on-stack img.shelf-ornament--orchid { max-height: 155px; }
 .shelf-ornament--on-stack img.shelf-ornament--plant-spotted { max-height: 135px; }
@@ -156,6 +157,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-front-ornament img { display: block; width: auto; max-width: 100%; max-height: 29px; object-fit: contain; }
 .shelf-front-ornament img.shelf-front-ornament--ladybug { max-height: 23px; }
 .shelf-front-ornament img.shelf-front-ornament--caterpillar { max-height: 20px; }
+.shelf-front-ornament img.shelf-front-ornament--die { transform: translateY(9%); }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; }
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 6px 8px 8px; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
 .details-scroll-hint { flex: 0 0 auto; margin: 0; padding-top: 4px; color: #9c8f80; font-size: 11px; text-align: right; }
@@ -364,6 +366,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-ornament img.shelf-ornament--ladybug { max-height: 19px; }
   .shelf-ornament img.shelf-ornament--caterpillar { max-height: 17px; }
   .shelf-ornament img.shelf-ornament--mushrooms { max-height: 35px; }
+  .shelf-ornament img.shelf-ornament--die { max-height: 31px; }
   .shelf-front-ornament img { max-height: 24px; }
   .shelf-front-ornament img.shelf-front-ornament--ladybug { max-height: 19px; }
   .shelf-front-ornament img.shelf-front-ornament--caterpillar { max-height: 17px; }

@@ -208,9 +208,9 @@ function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: B
 
 const ornamentNames = [
   'candle-blue', 'greyhound', 'candle', 'apple', 'candle-pink', 'candle-arch',
-  'ladybug', 'star', 'caterpillar', 'mushrooms', 'orchid', 'hummingbird-vase', 'plant-spotted',
+  'ladybug', 'star', 'caterpillar', 'mushrooms', 'die', 'orchid', 'hummingbird-vase', 'plant-spotted',
 ] as const
-const smallOrnaments = new Set<string>(['apple', 'ladybug', 'star', 'caterpillar', 'mushrooms'])
+const smallOrnaments = new Set<string>(['apple', 'ladybug', 'star', 'caterpillar', 'mushrooms', 'die'])
 
 function ornamentWidth(name: string, compact: boolean) {
   if (name === 'orchid' || name === 'plant-spotted') return compact ? 150 : 190
