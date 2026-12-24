@@ -93,39 +93,33 @@ export function spineTitleSize(title: string, compact: boolean) {
 
 export function horizontalBookHeight(pageCount: number | null, compact: boolean, bookId = '') {
   const variation = bookId ? numberFor(`thickness:${bookId}`) % 5 - 2 : 0
-  return Math.max(24, Math.max(26, Math.round(spineWidthForPages(pageCount, compact) * (compact ? 0.48 : 0.45))) + variation)
+  return Math.max(24, spineWidthForPages(pageCount, compact) + variation)
 }
 
-export function horizontalTitleSize(title: string) {
-  const length = [...title].length
-  return length > 22 ? 9 : 10
+export function horizontalTitleSize(title: string, compact: boolean) {
+  return Math.max(compact ? 9 : 10, spineTitleSize(title, compact) - 1)
 }
 
 export function horizontalBookWidth(book: Pick<Book, 'id' | 'title'>, compact: boolean) {
-  const base = compact ? 104 : 132
-  const variation = numberFor(`width:${book.id}`) % (compact ? 27 : 33)
-  const extra = Math.min(compact ? 42 : 52, Math.max(0, [...book.title].length - 20) * 0.9)
-  return Math.round(base + variation + extra)
+  const height = uprightBookHeight(book.id, compact)
+  const titleRoom = Math.min(compact ? 14 : 18, Math.max(0, [...book.title].length - 30) * 0.3)
+  return height + Math.round(titleRoom)
 }
 
 export function horizontalStackBookWidths(books: Pick<Book, 'id' | 'title'>[], compact: boolean) {
-  const widths = books.map((book) => horizontalBookWidth(book, compact))
-  const difference = compact ? 14 : 18
-  if (widths.length > 1 && Math.max(...widths) - Math.min(...widths) < difference) {
-    const widest = Math.max(...widths)
-    const other = widths.indexOf(widest) === 0 ? 1 : 0
-    widths[other] = Math.max(compact ? 90 : 110, widest - difference)
-  }
-  return widths
+  return books.map((book) => horizontalBookWidth(book, compact))
 }
 
 export function horizontalStackWidth(books: Pick<Book, 'id' | 'title'>[], compact: boolean) {
   return Math.max(0, ...horizontalStackBookWidths(books, compact))
 }
 
+function uprightBookHeight(bookId: string, compact: boolean) {
+  return (compact ? 160 : 205) + (numberFor(bookId) % (compact ? 55 : 75))
+}
+
 export function shelfBookLayout(book: Pick<Book, 'id' | 'page_count'>, index: number, compact: boolean): ShelfBookLayout {
-  const number = numberFor(book.id)
-  const height = (compact ? 160 : 205) + (number % (compact ? 55 : 75))
+  const height = uprightBookHeight(book.id, compact)
   const spineWidth = spineWidthForPages(book.page_count, compact)
   const lean = [-5, -5, 0, 4, 4, 0, -4, -4, 0, 5, 5, 0][index % 12]
   return { height, spineWidth, coverWidth: Math.round(height * 0.67), lean }

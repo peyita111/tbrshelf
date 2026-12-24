@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -87,7 +87,7 @@ test('long titles get room and scale down only when a spine cannot grow further'
     const short = { id: 'same-book', title: 'Short' }
     const long = { id: 'same-book', title: 'A very long title that needs extra room on the spine' }
     assert.ok(horizontalStackWidth([long], compact) > horizontalStackWidth([short], compact))
-    assert.ok(horizontalTitleSize(long.title) < horizontalTitleSize(short.title))
+    assert.ok(horizontalTitleSize(long.title, compact) < horizontalTitleSize(short.title, compact))
   }
 })
 
@@ -97,9 +97,22 @@ test('horizontal books have varied sizes while still reflecting page count', () 
     assert.ok(new Set(books.map((book) => horizontalBookWidth(book, compact))).size > 1)
     assert.ok(new Set(books.map((book) => horizontalBookHeight(300, compact, book.id))).size > 1)
     const pairWidths = horizontalStackBookWidths(books.slice(0, 2), compact)
-    assert.ok(Math.abs(pairWidths[0] - pairWidths[1]) >= (compact ? 14 : 18))
+    assert.deepEqual(pairWidths, books.slice(0, 2).map((book) => horizontalBookWidth(book, compact)))
     assert.equal(horizontalStackWidth(books, compact), Math.max(...horizontalStackBookWidths(books, compact)))
     for (const book of books) assert.ok(horizontalBookHeight(800, compact, book.id) > horizontalBookHeight(100, compact, book.id))
+  }
+})
+
+test('stacked books match the proportions of the same books upright', () => {
+  for (const compact of [true, false]) {
+    for (const [index, pages] of [50, 100, 300, 800, 1100].entries()) {
+      const book = { id: `proportions-${index}`, title: index % 2 ? 'Short title' : 'A much longer title that needs a little more room to fit', page_count: pages }
+      const upright = shelfBookLayout(book, index, compact)
+      const length = horizontalBookWidth(book, compact)
+      const thickness = horizontalBookHeight(book.page_count, compact, book.id)
+      assert.ok(length >= upright.height && length <= upright.height * 1.1)
+      assert.ok(Math.abs(thickness - upright.spineWidth) <= 2)
+    }
   }
 })
 
