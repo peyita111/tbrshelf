@@ -189,7 +189,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .book-details-top button { border: 0; background: transparent; color: #8f8071; padding: 3px 0; font-size: 13px; }
 .book-details-top button:hover { color: var(--wine); }
 .shelf-nav { display: flex; align-items: center; justify-content: space-between; padding: 13px 2px 0; color: #8e8073; }
-.shelf-nav button { border: 0; background: transparent; color: #5b4b42; padding: 0 5px; font-family: Georgia, serif; font-size: 25px; line-height: 1; }
+.shelf-nav button { border: 0; background: transparent; color: #5b4b42; padding: 0 5px; font-family: inherit; font-size: 15px; line-height: 1.3; }
 .shelf-nav span { font-size: 12px; letter-spacing: .1em; }
 .shelf-nav i { padding: 0 4px; color: #c5b9aa; font-style: normal; }
 .empty-shelf { display: flex; min-height: 370px; flex-direction: column; align-items: center; justify-content: center; border-bottom: 1px solid var(--line); color: #877b6f; text-align: center; }
@@ -264,13 +264,13 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-inline-details .more-actions button { white-space: normal; }
 .more-actions .delete-button { color: #9c5146; }
 .match-list { display: grid; gap: 7px; max-width: 650px; margin-top: 22px; }
-.match-row { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid var(--line); background: #fbf9f5; padding: 8px; color: var(--ink); text-align: left; }
+.match-row { display: grid; grid-template-columns: 42px minmax(0, 1fr); gap: 12px; align-items: center; border: 1px solid var(--line); background: #fbf9f5; padding: 8px; color: var(--ink); text-align: left; }
 .match-row:hover { border-color: #a47a6b; }
 .match-row img { width: 42px; height: 57px; object-fit: cover; }
-.match-row > span:nth-child(2) { display: grid; gap: 4px; }
+.match-row > span { display: grid; gap: 4px; }
 .match-row strong { font-size: 16px; font-weight: 400; }
 .match-row small { color: #928476; font-size: 12px; }
-.match-row:not(:has(img)) { grid-template-columns: minmax(0, 1fr) auto; }
+.match-row:not(:has(img)) { grid-template-columns: minmax(0, 1fr); }
 
 .edit-form { border-top: 1px solid var(--line); padding-top: 30px; }
 .edit-heading { display: flex; justify-content: space-between; align-items: start; gap: 20px; margin-bottom: 24px; }

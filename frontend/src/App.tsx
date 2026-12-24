@@ -614,7 +614,7 @@ export default function App() {
               <div ref={spineColorRef} className="edit-wide"><CoverColorPicker book={editingOriginal ?? selectedBook} value={editSpineColor} onChange={setEditSpineColor} /></div>
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
-            <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
+            <div className="edit-actions"><button className="primary-button" type="submit">Save changes</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
           </form> : <>
             <div className="detail-heading">
               <div>
@@ -645,7 +645,7 @@ export default function App() {
             <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {coverSourceLink && <p className="source-note cover-source">Cover from <a href={coverSourceLink} target="_blank" rel="noreferrer">Google Books ↗</a><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></p>}
-            {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
+            {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span></button>)}</div>}
             {canEdit && <div className="detail-actions">
               <button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details</button>
               <button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button>
@@ -672,7 +672,7 @@ export default function App() {
         <a href="#top" className="brand-mark" aria-label="TBR Shelf home">tbr shelf<span>✳</span></a>
         <span className="header-caption">A HOME FOR THE STORIES AHEAD</span>
         <div className="header-actions"><button className="archive-button" onClick={() => { setShowRead((value) => !value); closeBook() }}>
-          {showRead ? '← Back to shelf' : `Read shelf  ${books.filter((book) => book.status === 'read').length} ↗`}
+          {showRead ? 'Back to shelf' : `Read shelf ${books.filter((book) => book.status === 'read').length}`}
         </button>{authRequired && <button className="owner-button" onClick={() => signedIn ? void signOut() : setShowSignIn((current) => !current)}>{signedIn ? 'Sign out' : 'Owner sign in'}</button>}</div>
       </header>
 
@@ -694,7 +694,7 @@ export default function App() {
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
-          <button type="submit" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'} <span aria-hidden="true">↗</span></button>
+          <button type="submit" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'}</button>
         </form>}
       </section>
 
@@ -719,7 +719,7 @@ export default function App() {
           ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : activeFormat === 'undecided' ? 'No undecided books here yet.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : activeFormat === 'undecided' ? (canEdit ? 'Choose Undecided when adding a book, or change its format in Edit details.' : 'Books without a chosen format will appear here.') : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
         </section>
 
-        {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">←</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">→</button></div>}
+        {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">Previous</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">Next</button></div>}
 
         {viewMode === 'list' && bookDetails}
       </section>
@@ -741,7 +741,7 @@ export default function App() {
               <h3>{capitalizeTitleWords(recommendedBook.title)}</h3>
               <p className="recommendation-author">{recommendedBook.authors.length ? `by ${recommendedBook.authors.join(', ')}` : 'Author to be added'}</p>
               <p className="recommendation-format">{formats.find((format) => format.id === recommendedBook.format)?.label}</p>
-              <button className="recommendation-open" type="button" onClick={() => openDiscoveryBook(recommendedBook)} disabled={editing}>Open on shelf ↗</button>
+              <button className="recommendation-open" type="button" onClick={() => openDiscoveryBook(recommendedBook)} disabled={editing}>Open on shelf</button>
               {editing && <p className="choose-empty">Save or cancel your edits before opening this book.</p>}
             </div>
           </div>}
@@ -758,7 +758,7 @@ export default function App() {
         {!loading && !moods.length && <p className="choose-empty">Add genres to your unread books to explore them by mood.</p>}
         {unthemedBooks.length > 0 && <div className="mood-actions"><button type="button" className="text-button" aria-pressed={showUnthemed} onClick={() => {
           setSelectedMood(null); setSelectedMoodTheme(null); setShowUnthemed((current) => !current)
-        }}>{showUnthemed ? 'Hide books without themes ↑' : `Books without themes (${unthemedBooks.length}) ↓`}</button></div>}
+        }}>{showUnthemed ? 'Hide books without themes' : `Books without themes (${unthemedBooks.length})`}</button></div>}
         {activeMood && !showUnthemed && <div className="mood-explore">
           <p className="mood-subheading">Explore {activeMood.label}</p>
           <div className="mood-themes" role="group" aria-label={`Themes in ${activeMood.label}`}>
