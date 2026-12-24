@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, packShelfRows, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -29,6 +29,30 @@ function overlaps(a: ReturnType<typeof corners>, b: ReturnType<typeof corners>) 
 function layout(spineWidth: number, height: number, lean: number): ShelfBookLayout {
   return { spineWidth, height, lean, coverWidth: Math.round(height * .67) }
 }
+
+test('varied stacks keep the chosen book order and stay stable across renders', () => {
+  const books = Array.from({ length: 45 }, (_, index) => ({ id: `book-${index}` }))
+  const groups = groupBooksForShelf(books)
+  assert.deepEqual(groups.flat(), books)
+  assert.deepEqual(groupBooksForShelf(books), groups)
+  assert.ok(groups.some((group) => group.length > 1))
+  assert.ok(groups.some((group) => group.length === 1))
+  assert.ok(groups.every((group) => group.length <= 3))
+  assert.deepEqual(groupBooksForShelf([]), [])
+})
+
+test('decorations have repeatable, varied placements and can sit on a stack', () => {
+  const ornaments = ['blue candle', 'pink candle', 'candle', 'star', 'apple']
+  const shuffled = shuffledForShelf(ornaments, 'my shelf')
+  assert.deepEqual(shuffledForShelf(ornaments, 'my shelf'), shuffled)
+  assert.deepEqual([...shuffled].sort(), [...ornaments].sort())
+  const placements = Array.from({ length: 20 }, (_, index) => shelfDecorationPlacement(`row-${index}`, 4, [], -1))
+  assert.ok(new Set(placements.map((placement) => placement.insertAt)).size > 1)
+  assert.ok(new Set(placements.map((placement) => placement.alignment)).size > 1)
+  assert.equal(shelfDecorationPlacement('first stack', 4, [1], 0).stackIndex, 1)
+  assert.equal(shelfDecorationPlacement('second stack', 4, [1], 1).stackIndex, null)
+  assert.equal(shelfDecorationPlacement('no stack', 4, [], -1).stackIndex, null)
+})
 
 test('page count makes both upright and horizontal books visibly thicker', () => {
   for (const compact of [true, false]) {

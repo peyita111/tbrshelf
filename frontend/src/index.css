@@ -125,14 +125,16 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .stack-book::after { position: absolute; top: 3px; right: 3px; bottom: 3px; width: 5px; border-left: 1px solid var(--book-accent); background: #f3e8d2a8; content: ''; }
 .stack-book > span:first-child { color: var(--book-accent); font-family: Georgia, serif; font-size: 11px; }
 .stack-book-title { display: -webkit-box; min-width: 0; max-height: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-family: "Jessie Buckley", Georgia, serif; font-size: var(--stack-title-size, 11px); line-height: 1; text-overflow: ellipsis; text-transform: uppercase; }
-.shelf-ornament { display: flex; height: 135px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; margin-left: auto; pointer-events: none; }
+.shelf-ornament { display: flex; height: 245px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 8px; pointer-events: none; }
 .shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 108px; filter: drop-shadow(0 0 1px #77695b80); }
-.shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 125px; }
+.shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 230px; }
 .shelf-ornament img.shelf-ornament--star { max-height: 46px; }
 .shelf-ornament img.shelf-ornament--apple { max-height: 59px; }
 .shelf-ornament img.shelf-ornament--ladybug { max-height: 58px; }
 .shelf-ornament img.shelf-ornament--caterpillar { max-height: 50px; }
+.shelf-ornament--on-stack { height: auto; }
+.shelf-ornament--on-stack img.shelf-ornament--candle, .shelf-ornament--on-stack img.shelf-ornament--candle-blue, .shelf-ornament--on-stack img.shelf-ornament--candle-pink { max-height: 155px; }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; }
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 6px 8px 8px; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
 .details-scroll-hint { flex: 0 0 auto; margin: 0; padding-top: 4px; color: #9c8f80; font-size: 11px; text-align: right; }
@@ -248,11 +250,14 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-tools-right { gap: 12px; margin-left: auto; }
   .shelf-stage { min-height: 250px; }
   .shelf-row { min-height: 240px; padding: 16px 14px 10px; }
+  .shelf-row-content { padding: 0 8px; }
   .spine-author { font-size: 9px; }
   .shelf-inline-details { height: 290px; }
-  .shelf-ornament { height: 105px; }
+  .shelf-ornament { height: 190px; }
   .shelf-ornament img.shelf-ornament--greyhound { max-height: 85px; }
-  .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 100px; }
+  .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 180px; }
+  .shelf-ornament--on-stack { height: auto; }
+  .shelf-ornament--on-stack img.shelf-ornament--candle, .shelf-ornament--on-stack img.shelf-ornament--candle-blue, .shelf-ornament--on-stack img.shelf-ornament--candle-pink { max-height: 125px; }
   .shelf-ornament img.shelf-ornament--apple, .shelf-ornament img.shelf-ornament--ladybug { max-height: 48px; }
   .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }

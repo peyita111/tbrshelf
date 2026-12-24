@@ -14,6 +14,51 @@ export function numberFor(value: string) {
   return [...value].reduce((result, char) => ((result * 31) + char.charCodeAt(0)) >>> 0, 7)
 }
 
+/** Make varied but repeatable stacks without changing the user's chosen book order. */
+export function groupBooksForShelf<T extends { id: string }>(books: T[]): T[][] {
+  const groups: T[][] = []
+  let index = 0
+  let nextStack = 2 + numberFor(books[0]?.id ?? 'empty shelf') % 4
+
+  while (index < books.length) {
+    if (index >= nextStack && books.length - index >= 2) {
+      const seed = numberFor(`stack:${books[index].id}`)
+      const size = seed % 3 === 0 && books.length - index >= 3 ? 3 : 2
+      groups.push(books.slice(index, index + size))
+      index += size
+      nextStack = index + 2 + numberFor(`gap:${books[index - 1].id}`) % 4
+    } else {
+      groups.push([books[index]])
+      index += 1
+    }
+  }
+  return groups
+}
+
+/** Shuffle decorations once for a collection, rather than on every render. */
+export function shuffledForShelf<T>(values: readonly T[], key: string): T[] {
+  const result = [...values]
+  let seed = numberFor(key)
+  for (let index = result.length - 1; index > 0; index--) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    const other = seed % (index + 1)
+    ;[result[index], result[other]] = [result[other], result[index]]
+  }
+  return result
+}
+
+export function shelfDecorationPlacement(rowKey: string, itemCount: number, stackIndices: number[], stackRowOrder: number) {
+  const seed = numberFor(`decoration:${rowKey}`)
+  // Include both kinds of placement when several shelves contain stacks.
+  const useStack = stackIndices.length > 0 && (stackRowOrder === 0 || (stackRowOrder > 1 && (seed >>> 3) % 2 === 0))
+  const alignment = (['flex-start', 'center', 'flex-end'] as const)[numberFor(`align:${rowKey}`) % 3]
+  return {
+    stackIndex: useStack ? stackIndices[seed % stackIndices.length] : null,
+    insertAt: numberFor(`position:${rowKey}`) % (itemCount + 1),
+    alignment,
+  }
+}
+
 /** Use a readable visual scale rather than the literal physical thickness of paper. */
 export function spineWidthForPages(pageCount: number | null, compact: boolean) {
   const pages = pageCount !== null && Number.isFinite(pageCount) && pageCount > 0 ? pageCount : 300
