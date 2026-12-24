@@ -330,17 +330,18 @@ def list_books():
 
 @app.post("/api/books", status_code=201)
 def create_book(payload: BookCreate, background_tasks: BackgroundTasks):
-    title = payload.title.strip()
-    if not title:
+    query = payload.title.strip()
+    if not query:
         raise HTTPException(status_code=422, detail="Enter a book title.")
-    if looks_like_isbn(title) and not normalized_isbn(title):
+    if looks_like_isbn(query) and not normalized_isbn(query):
         raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
+    title, isbn = split_book_query(query)
     book_id = str(uuid.uuid4())
     created_at = now_iso()
     with connect_db() as db:
         db.execute(
             "INSERT INTO books (id, title, format, isbn, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-            (book_id, title, payload.format, normalized_isbn(title), created_at, created_at),
+            (book_id, title, payload.format, isbn, created_at, created_at),
         )
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
     if not hosted_mode():
@@ -652,6 +653,23 @@ def normalized_isbn(value):
         total = sum(int(char) * (1 if index % 2 == 0 else 3) for index, char in enumerate(value))
         return value if total % 10 == 0 else None
     return None
+
+
+def split_book_query(value):
+    """Keep a supplied title while recognizing a valid ISBN within the same query."""
+    query = value.strip()
+    isbn = normalized_isbn(query)
+    if isbn:
+        return query, isbn
+    pattern = r"(?<![0-9A-Za-z])(?:ISBN(?:-1[03])?\s*:?\s*)?((?:\d[\s-]*){9,12}[\dXx])(?![0-9A-Za-z])"
+    for match in re.finditer(pattern, query, flags=re.IGNORECASE):
+        isbn = normalized_isbn(match.group())
+        if isbn:
+            trim = " \t\r\n+|:;,–—-()[]"
+            title = " ".join(part for part in (query[:match.start()].strip(trim), query[match.end():].strip(trim)) if part)
+            if title:
+                return title, isbn
+    return query, None
 
 
 def isbn_variants(value):
@@ -988,6 +1006,8 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
         return []
     if looks_like_isbn(query) and not normalized_isbn(query):
         raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
+    _, requested_isbn = split_book_query(query)
+    provider_query = requested_isbn or query
     results = []
     errors = []
     successful_providers = 0
@@ -995,7 +1015,7 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
     if os.getenv("GOOGLE_BOOKS_API_KEY"):
         providers.insert(0, google_books_search)
     with ThreadPoolExecutor(max_workers=len(providers)) as executor:
-        futures = [executor.submit(provider, query) for provider in providers]
+        futures = [executor.submit(provider, provider_query) for provider in providers]
         for future in futures:
             try:
                 results.extend(future.result())
@@ -1004,7 +1024,6 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
                 errors.append(str(error))
     if not successful_providers and errors:
         raise HTTPException(status_code=502, detail="Book catalogs are unavailable right now.")
-    requested_isbn = normalized_isbn(query)
     if requested_isbn:
         results = [item for item in results if same_isbn(requested_isbn, item.get("isbn"))]
     return [
@@ -1178,17 +1197,21 @@ def fallback_cover_for_match(match, candidates, requested_title):
 
 def enrich_new_book(book_id, title):
     with connect_db() as db:
-        row = db.execute("SELECT title, lookup_status FROM books WHERE id = ?", (book_id,)).fetchone()
+        row = db.execute("SELECT title, isbn, lookup_status FROM books WHERE id = ?", (book_id,)).fetchone()
     if row is None or row["title"] != title or row["lookup_status"] != "pending":
         return
     try:
-        candidates = search_catalog(title)
-        match = choose_catalog_match(title, candidates)
+        lookup = row["isbn"] or title
+        candidates = search_catalog(lookup)
+        match = choose_catalog_match(lookup, candidates)
+        if match and row["isbn"] and not normalized_isbn(title):
+            if normalized_title(title) != normalized_title(match.get("title")) and not matching_query_authors(title, match):
+                match = None
         if not match:
             status = "not_found"
         else:
             if not match.get("cover_url"):
-                match = {**match, "cover_url": fallback_cover_for_match(match, candidates, title)}
+                match = {**match, "cover_url": fallback_cover_for_match(match, candidates, lookup)}
             literal_slug = match.get("provider_id") or ""
             source_url = ("https://literal.club/book/" + literal_slug
                           if match.get("provider") == "Literal" and re.fullmatch(r"[A-Za-z0-9-]{1,200}", literal_slug) else None)
@@ -1214,11 +1237,11 @@ def enrich_new_book(book_id, title):
                     metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
                     WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
                 (
-                    match.get("title") if normalized_isbn(title) or matching_query_authors(title, match) else title,
+                    match.get("title") if row["isbn"] or matching_query_authors(title, match) else title,
                     json.dumps(match.get("authors") or []), match.get("published_date"),
                     match.get("page_count"), match.get("synopsis"), match.get("synopsis_source"), match.get("synopsis_source_url"),
                     json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),
-                    normalized_isbn(title) or match.get("isbn"), match.get("provider"), match.get("provider_id"),
+                    row["isbn"] or match.get("isbn"), match.get("provider"), match.get("provider_id"),
                     status, now_iso(), book_id, title,
                 ),
             )

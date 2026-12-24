@@ -283,6 +283,59 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["synopsis"], "Right.")
         self.assertEqual(saved["lookup_status"], "found")
 
+    def test_title_and_isbn_are_saved_separately_and_find_the_exact_edition(self):
+        title = "¿Por qué son tan lindos los caballos?"
+        isbn = "9786319058208"
+        book, tasks = self.add_book(f"{title} + 978-631-905820-8")
+        self.assertEqual(book["title"], title)
+        self.assertEqual(book["isbn"], isbn)
+        match = {**MATCH, "title": title, "authors": ["Julieta Correa"], "isbn": isbn, "synopsis": "A synopsis."}
+        wrong = {**MATCH, "title": "Another book", "isbn": "9780140328721"}
+        with patch.object(main, "search_catalog", return_value=[wrong, match]) as search:
+            asyncio.run(tasks())
+        search.assert_called_once_with(isbn)
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], title)
+        self.assertEqual(saved["isbn"], isbn)
+        self.assertEqual(saved["authors"], ["Julieta Correa"])
+        self.assertEqual(saved["lookup_status"], "found")
+
+    def test_title_and_isbn_remain_available_when_no_match_is_found(self):
+        book, tasks = self.add_book("A Missing Book + 978-631-905820-8")
+        with patch.object(main, "search_catalog", return_value=[]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "A Missing Book")
+        self.assertEqual(saved["isbn"], "9786319058208")
+        self.assertEqual(saved["lookup_status"], "not_found")
+
+    def test_title_and_isbn_do_not_silently_apply_a_different_book(self):
+        book, tasks = self.add_book("A Different Title + 978-631-905820-8")
+        match = {**MATCH, "title": "The Sample Book", "isbn": "9786319058208", "synopsis": "A synopsis."}
+        with patch.object(main, "search_catalog", return_value=[match]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "A Different Title")
+        self.assertEqual(saved["lookup_status"], "not_found")
+        self.assertEqual(saved["authors"], [])
+
+    def test_combined_query_supports_find_details_for_an_existing_book(self):
+        match = {**MATCH, "isbn": "9786319058208"}
+        with patch.object(main, "open_library_search", return_value=[match]) as search, patch.object(
+            main, "literal_books_search", return_value=[]
+        ), patch.object(main, "google_books_search", return_value=[]):
+            results = main.search_catalog("¿Por qué son tan lindos los caballos? + 978-631-905820-8")
+        search.assert_called_once_with("9786319058208")
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["query_matches_isbn"])
+
+    def test_title_and_isbn_parser_keeps_normal_titles_and_accepts_labels(self):
+        for query in ("The Sample Book ISBN-13: 978-0-06-112008-4", "9780061120084 (The Sample Book)"):
+            with self.subTest(query=query):
+                self.assertEqual(main.split_book_query(query), ("The Sample Book", "9780061120084"))
+        self.assertEqual(main.split_book_query("1984"), ("1984", None))
+        self.assertEqual(main.split_book_query("The Sample Book 9780061120085"), ("The Sample Book 9780061120085", None))
+
     def test_isbn_search_requires_a_matching_valid_identifier(self):
         self.assertEqual(main.normalized_isbn("ISBN 978-0-06-112008-4"), "9780061120084")
         self.assertTrue(main.same_isbn("0061120081", "9780061120084"))

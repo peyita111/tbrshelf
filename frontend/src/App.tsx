@@ -402,10 +402,6 @@ export default function App() {
       setError('That ISBN looks invalid. Check the digits and try again.')
       return
     }
-    const alreadySaved = books.some((book) => book.format === addFormat && (
-      book.title.trim().toLocaleLowerCase() === nextTitle.toLocaleLowerCase() ||
-      isbnVariants(book.isbn).some((isbn) => requestedIsbns.includes(isbn))
-    ))
     setSaving(true)
     setError('')
     try {
@@ -415,6 +411,11 @@ export default function App() {
         if (addFormat === 'undecided' && !features?.undecided_format) throw new Error('The Undecided shelf is still updating. Please refresh the page and try again shortly.')
       }
       const created = await api.addBook(nextTitle, addFormat)
+      const createdIsbns = isbnVariants(created.isbn)
+      const alreadySaved = books.some((book) => book.format === addFormat && (
+        book.title.trim().toLocaleLowerCase() === created.title.trim().toLocaleLowerCase() ||
+        isbnVariants(book.isbn).some((isbn) => createdIsbns.includes(isbn))
+      ))
       setBooks((current) => [created, ...current])
       setSelectedId(null)
       setTitle('')
@@ -690,7 +691,7 @@ export default function App() {
         <p className="hero-script">{showRead ? 'stories that stayed with you' : 'for the books you can’t wait to read'}</p>
         {canEdit && <form onSubmit={addBook} className="quick-add">
           <span aria-hidden="true" className="add-plus">+</span>
-          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title or ISBN" aria-label="Book title, author or ISBN to add" maxLength={300} />
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title, author, ISBN" aria-label="Book title, author and ISBN to add" maxLength={300} />
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
