@@ -110,6 +110,7 @@ export default function App() {
   const shelfRef = useRef<HTMLElement>(null)
   const detailsRef = useRef<HTMLElement>(null)
   const coverPickerRef = useRef<HTMLDivElement>(null)
+  const moreActionsRef = useRef<HTMLDetailsElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
   const spineColorRef = useRef<HTMLDivElement>(null)
 
@@ -620,7 +621,6 @@ export default function App() {
                 <div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div>
               </div>
             </div>
-            {canEdit && <button type="button" className="cover-picker-toggle" aria-expanded={showCoverPicker} onClick={() => showCoverPicker ? closeCoverPicker() : openCoverPicker()}>{selectedBook.cover_url ? 'Change cover' : 'Add a cover'} ↗</button>}
             {canEdit && showCoverPicker && <div ref={coverPickerRef}><CoverPicker key={selectedBook.id} book={selectedBook} onUpdated={mergeBook} onClose={closeCoverPicker} /></div>}
             {canEdit && selectedBook.format === 'undecided' && <div className="format-move">
               <label>Ready to choose a format?
@@ -642,9 +642,14 @@ export default function App() {
             {canEdit && <div className="detail-actions">
               <button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details</button>
               <button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button>
-              <button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button>
-              <details className="more-actions"><summary>More</summary><div>
+              <details ref={moreActionsRef} className="more-actions"><summary>More</summary><div>
+                <button aria-expanded={showCoverPicker} onClick={() => {
+                  if (moreActionsRef.current) moreActionsRef.current.open = false
+                  if (showCoverPicker) closeCoverPicker()
+                  else openCoverPicker()
+                }}>{selectedBook.cover_url ? 'Change cover' : 'Add a cover'}</button>
                 <button onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button>
+                <button onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button>
                 <button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button>
                 <button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button>
                 <button className="delete-button" onClick={() => void removeBook()}>Remove book</button>

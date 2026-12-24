@@ -204,7 +204,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .book-facts div { display: grid; gap: 5px; }
 .book-facts span { color: #a19385; font-size: 12px; }
 .book-facts strong { color: #594c42; font-size: 15px; font-weight: 400; }
-.cover-picker-toggle { border: 0; border-bottom: 1px solid #b79b8e; background: transparent; color: var(--wine); margin-top: 16px; padding: 3px 0; font-size: 14px; }
 .cover-picker { max-width: 650px; border: 1px solid #d9cec1; background: #fbf9f5; margin-top: 12px; padding: 14px; }
 .cover-picker-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cover-picker-heading h3 { margin: 0; color: #5d4d43; font-size: 18px; font-weight: 400; }
@@ -252,7 +251,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .more-actions summary { cursor: pointer; list-style: none; }
 .more-actions summary::-webkit-details-marker { display: none; }
 .more-actions > div { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 4; display: grid; min-width: 170px; border: 1px solid var(--line); background: #fffdf9; padding: 7px; box-shadow: 0 8px 25px #3a2a1b18; }
-.more-actions button { border: 0; background: transparent; padding: 8px; color: #65574c; text-align: left; white-space: nowrap; }
+.more-actions button { border: 0; background: transparent; padding: 4px 6px; color: #65574c; text-align: left; white-space: nowrap; }
 .shelf-inline-details .more-actions > div { width: min(170px, calc(var(--details-width, 170px) - 20px)); min-width: 0; }
 .shelf-inline-details .more-actions button { white-space: normal; }
 .more-actions .delete-button { color: #9c5146; }
