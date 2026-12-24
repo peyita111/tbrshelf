@@ -73,34 +73,54 @@ export function spineWidthForPages(pageCount: number | null, compact: boolean) {
   return Math.round(minimum + (bounded - 50) / 1050 * range)
 }
 
-/** Give long titles extra room without letting them hide the page-count difference. */
-export function spineWidthForTitle(baseWidth: number, titleWidth: number, maximum: number, compact: boolean) {
-  const titleAllowance = compact ? 20 : 24
-  return Math.min(maximum, Math.max(baseWidth, Math.min(titleWidth, baseWidth + titleAllowance)))
+/** Give the title enough room, up to the space available on the shelf. */
+export function spineWidthForTitle(baseWidth: number, titleWidth: number, maximum: number) {
+  return Math.min(maximum, Math.max(baseWidth, titleWidth))
+}
+
+/** Scale exceptionally long titles only when widening the spine is not enough. */
+export function spineTitleScale(titleWidth: number, spineWidth: number) {
+  if (titleWidth <= spineWidth) return 1
+  return Math.max(0.01, Math.min(1, (spineWidth - 16) / Math.max(1, titleWidth - 16)))
 }
 
 export function spineTitleSize(title: string, compact: boolean) {
-  const base = compact ? 14 : 17
-  const minimum = compact ? 10 : 12
+  const base = compact ? 12 : 15
+  const minimum = compact ? 9 : 10
   const extraCharacters = Math.max(0, [...title].length - 20)
   return Math.max(minimum, base - Math.floor(extraCharacters / 12))
 }
 
-export function horizontalBookHeight(pageCount: number | null, compact: boolean) {
-  return Math.max(24, Math.round(spineWidthForPages(pageCount, compact) * (compact ? 0.48 : 0.45)))
+export function horizontalBookHeight(pageCount: number | null, compact: boolean, bookId = '') {
+  const variation = bookId ? numberFor(`thickness:${bookId}`) % 5 - 2 : 0
+  return Math.max(24, Math.max(26, Math.round(spineWidthForPages(pageCount, compact) * (compact ? 0.48 : 0.45))) + variation)
 }
 
-export function horizontalTitleSize(title: string, pageCount: number | null, compact: boolean) {
+export function horizontalTitleSize(title: string) {
   const length = [...title].length
-  if (length <= 22) return 11
-  const textSize = Math.max(9, 11 - Math.ceil((length - 22) / 12))
-  return Math.min(textSize, Math.max(9, Math.floor((horizontalBookHeight(pageCount, compact) - 6) / 2)))
+  return length > 22 ? 9 : 10
 }
 
-export function horizontalStackWidth(titles: string[], compact: boolean) {
-  const longest = Math.max(0, ...titles.map((title) => [...title].length))
-  const extra = Math.min(compact ? 38 : 48, Math.max(0, longest - 18) * 1.2)
-  return Math.round((compact ? 112 : 142) + extra)
+export function horizontalBookWidth(book: Pick<Book, 'id' | 'title'>, compact: boolean) {
+  const base = compact ? 104 : 132
+  const variation = numberFor(`width:${book.id}`) % (compact ? 27 : 33)
+  const extra = Math.min(compact ? 42 : 52, Math.max(0, [...book.title].length - 20) * 0.9)
+  return Math.round(base + variation + extra)
+}
+
+export function horizontalStackBookWidths(books: Pick<Book, 'id' | 'title'>[], compact: boolean) {
+  const widths = books.map((book) => horizontalBookWidth(book, compact))
+  const difference = compact ? 14 : 18
+  if (widths.length > 1 && Math.max(...widths) - Math.min(...widths) < difference) {
+    const widest = Math.max(...widths)
+    const other = widths.indexOf(widest) === 0 ? 1 : 0
+    widths[other] = Math.max(compact ? 90 : 110, widest - difference)
+  }
+  return widths
+}
+
+export function horizontalStackWidth(books: Pick<Book, 'id' | 'title'>[], compact: boolean) {
+  return Math.max(0, ...horizontalStackBookWidths(books, compact))
 }
 
 export function shelfBookLayout(book: Pick<Book, 'id' | 'page_count'>, index: number, compact: boolean): ShelfBookLayout {

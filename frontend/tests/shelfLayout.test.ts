@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -76,15 +76,30 @@ test('page count makes both upright and horizontal books visibly thicker', () =>
   }
 })
 
-test('long titles get room while page count remains the main thickness signal', () => {
+test('long titles get room and scale down only when a spine cannot grow further', () => {
   for (const compact of [true, false]) {
     const thin = spineWidthForPages(100, compact)
-    const thick = spineWidthForPages(800, compact)
-    assert.ok(spineWidthForTitle(thin, 200, 160, compact) > thin)
-    assert.ok(spineWidthForTitle(thin, 200, 160, compact) < thick)
+    assert.equal(spineWidthForTitle(thin, 80, 160), 80)
+    assert.equal(spineWidthForTitle(thin, 200, 160), 160)
+    assert.equal(spineTitleScale(80, 80), 1)
+    assert.ok(spineTitleScale(200, 160) < 1)
     assert.ok(spineTitleSize('A very long title that needs extra room on the spine', compact) < spineTitleSize('A short title', compact))
-    assert.ok(horizontalStackWidth(['A very long title that needs extra room on the spine'], compact) > horizontalStackWidth(['Short'], compact))
-    assert.ok(horizontalTitleSize('A very long title that needs extra room on the spine', 100, compact) < horizontalTitleSize('Short', 100, compact))
+    const short = { id: 'same-book', title: 'Short' }
+    const long = { id: 'same-book', title: 'A very long title that needs extra room on the spine' }
+    assert.ok(horizontalStackWidth([long], compact) > horizontalStackWidth([short], compact))
+    assert.ok(horizontalTitleSize(long.title) < horizontalTitleSize(short.title))
+  }
+})
+
+test('horizontal books have varied sizes while still reflecting page count', () => {
+  for (const compact of [true, false]) {
+    const books = Array.from({ length: 12 }, (_, index) => ({ id: `book-${index}`, title: 'A title' }))
+    assert.ok(new Set(books.map((book) => horizontalBookWidth(book, compact))).size > 1)
+    assert.ok(new Set(books.map((book) => horizontalBookHeight(300, compact, book.id))).size > 1)
+    const pairWidths = horizontalStackBookWidths(books.slice(0, 2), compact)
+    assert.ok(Math.abs(pairWidths[0] - pairWidths[1]) >= (compact ? 14 : 18))
+    assert.equal(horizontalStackWidth(books, compact), Math.max(...horizontalStackBookWidths(books, compact)))
+    for (const book of books) assert.ok(horizontalBookHeight(800, compact, book.id) > horizontalBookHeight(100, compact, book.id))
   }
 })
 

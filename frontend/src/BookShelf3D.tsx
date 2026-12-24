@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForTitle } from './shelfLayout'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
@@ -33,10 +33,11 @@ function useBookPalette(book: Book) {
   return coverPalette ?? palettes[numberFor(book.id) % palettes.length]
 }
 
-function ShelfBook({ book, layout, compact, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
+function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
   book: Book
   layout: ShelfBookLayout
   compact: boolean
+  titleWidth: number
   selected: boolean
   reducedMotion: boolean
   onSelect: () => void
@@ -116,6 +117,7 @@ function ShelfBook({ book, layout, compact, selected, reducedMotion, onSelect, o
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
     '--spine-title-size': `${spineTitleSize(book.title, compact)}px`,
+    '--spine-title-scale': spineTitleScale(titleWidth, spineWidth),
     '--base-lean': `${lean}deg`,
     '--base-rise': `${-Math.abs(spineWidth * Math.sin(lean * Math.PI / 180) / 2)}px`,
   } as CSSProperties
@@ -184,14 +186,16 @@ function InlineDetails({ children, width }: { children: ReactNode; width: number
   return <div ref={containerRef} className="shelf-inline-details" style={{ width }}>{children}<p className="details-scroll-hint" aria-hidden="true">{hasMore ? 'Scroll for full details ↓' : '\u00a0'}</p></div>
 }
 
-function HorizontalBook({ book, compact, onSelect }: { book: Book; compact: boolean; onSelect: () => void }) {
+function HorizontalBook({ book, compact, width, onSelect }: { book: Book; compact: boolean; width: number; onSelect: () => void }) {
   const palette = useBookPalette(book)
   const style = {
     '--book-color': palette.cover,
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
-    '--stack-thickness': `${horizontalBookHeight(book.page_count, compact)}px`,
-    '--stack-title-size': `${horizontalTitleSize(book.title, book.page_count, compact)}px`,
+    '--stack-thickness': `${horizontalBookHeight(book.page_count, compact, book.id)}px`,
+    '--stack-width': `${width}px`,
+    '--stack-title-size': `${horizontalTitleSize(book.title)}px`,
+    alignSelf: (['flex-start', 'center', 'flex-end'] as const)[numberFor(`align-stack:${book.id}`) % 3],
   } as CSSProperties
   return <button type="button" className="stack-book" style={style} onClick={onSelect}
     aria-label={`${book.title}${book.authors.length ? ` by ${book.authors.join(', ')}` : ''}`}
@@ -232,7 +236,7 @@ function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonl
 
 type ShelfUnit =
   | { kind: 'book'; book: Book; layout: ShelfBookLayout; selected: boolean; width: number; detailsWidth: number }
-  | { kind: 'stack'; books: Book[]; width: number }
+  | { kind: 'stack'; books: Book[]; widths: number[]; width: number }
 
 export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   books: Book[]
@@ -260,11 +264,11 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   }, [])
 
   const availableWidth = Math.max(220, (shelfWidth || Math.min(window.innerWidth - 36, 1100)) - (compact ? 44 : 52))
-  const maxSpineWidth = Math.max(48, Math.min(compact ? 110 : 160, availableWidth - 156))
+  const maxSpineWidth = Math.max(48, Math.min(compact ? 165 : 190, availableWidth - 24))
   const layouts = books.map((book, index) => {
     const layout = shelfBookLayout(book, index, compact)
-    const spineWidth = spineWidthForTitle(layout.spineWidth, titleWidths[book.id] ?? 0, maxSpineWidth, compact)
-    const coverWidth = Math.max(spineWidth, Math.min(layout.coverWidth, availableWidth - 152))
+    const spineWidth = spineWidthForTitle(layout.spineWidth, titleWidths[book.id] ?? 0, maxSpineWidth)
+    const coverWidth = Math.min(layout.coverWidth, availableWidth - 152)
     return { ...layout, spineWidth, coverWidth }
   })
 
@@ -321,7 +325,8 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   let bookIndex = 0
   for (const group of groupBooksForShelf(books)) {
     if (group.length > 1 && group.every((book) => book.id !== selectedId && !isMoving(book.id))) {
-      units.push({ kind: 'stack', books: group, width: Math.min(availableWidth, horizontalStackWidth(group.map((book) => book.title), compact)) })
+      const widths = horizontalStackBookWidths(group, compact).map((width) => Math.min(availableWidth, width))
+      units.push({ kind: 'stack', books: group, widths, width: Math.max(...widths) })
       bookIndex += group.length
       continue
     }
@@ -381,10 +386,10 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
           ? <div className="shelf-stack" key={unit.books[0].id} style={{ width: unit.width, marginLeft: gapBefore }}>
               {row.hasOrnament && placement.stackIndex === index ? decoration(rowOrnaments, unit.width, true)
                 : bonusStackIndex === index ? decoration(bonusOrnaments, unit.width, true) : null}
-              {unit.books.map((book) => <HorizontalBook key={book.id} book={book} compact={compact} onSelect={() => onSelect(book)} />)}
+              {unit.books.map((book, index) => <HorizontalBook key={book.id} book={book} compact={compact} width={unit.widths[index]} onSelect={() => onSelect(book)} />)}
             </div>
           : <div className="shelf-book-group" key={unit.book.id} style={{ width: unit.width, marginLeft: gapBefore }}>
-              <ShelfBook book={unit.book} layout={unit.layout} compact={compact} selected={unit.selected} reducedMotion={reducedMotion} onSelect={() => onSelect(unit.book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
+              <ShelfBook book={unit.book} layout={unit.layout} compact={compact} titleWidth={titleWidths[unit.book.id] ?? 0} selected={unit.selected} reducedMotion={reducedMotion} onSelect={() => onSelect(unit.book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
               {unit.selected && details && <InlineDetails width={unit.detailsWidth}>{details}</InlineDetails>}
             </div>)
         if (row.hasOrnament && placement.stackIndex === null) {
