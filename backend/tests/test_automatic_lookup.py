@@ -74,6 +74,31 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["cover_url"], MATCH["cover_url"])
         self.assertEqual(saved["genre_tags"], ["Mystery", "Fiction", "Suspense"])
 
+    def test_undecided_book_can_move_formats_without_losing_its_details(self):
+        tasks = BackgroundTasks()
+        book = main.create_book(main.BookCreate(title="The Sample Book", format="undecided"), tasks)
+        self.assertEqual(main.get_book(book["id"])["format"], "undecided")
+
+        # Choosing a format while metadata is still loading must not interrupt the lookup.
+        moved = main.update_book(book["id"], main.BookUpdate(format="physical", expected_updated_at=book["updated_at"]))
+        self.assertEqual(moved["lookup_status"], "pending")
+        with patch.object(main, "search_catalog", return_value=[{**MATCH, "synopsis": "A synopsis."}]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["format"], "physical")
+        self.assertEqual(saved["authors"], ["A. Writer"])
+        self.assertEqual(saved["cover_url"], MATCH["cover_url"])
+        self.assertEqual(saved["synopsis"], "A synopsis.")
+
+        for target in ("undecided", "epub", "audiobook", "physical"):
+            with self.subTest(target=target):
+                saved = main.update_book(book["id"], main.BookUpdate(format=target, expected_updated_at=saved["updated_at"]))
+                self.assertEqual(saved["format"], target)
+                self.assertEqual(saved["synopsis"], "A synopsis.")
+        self.assertEqual(len(main.list_books()), 1)
+        with self.assertRaises(ValidationError):
+            main.BookCreate(title="Book", format="invalid")
+
     def test_isbn_add_uses_the_exact_edition_and_saves_its_title(self):
         book, tasks = self.add_book("978-0-06-112008-4")
         self.assertEqual(book["isbn"], "9780061120084")

@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "bookshelf.sqlite3"
 load_dotenv(ROOT / ".env")
-BookFormat = Literal["physical", "audiobook", "epub"]
+BookFormat = Literal["physical", "audiobook", "epub", "undecided"]
 BookStatus = Literal["to_read", "reading", "read"]
 GenreSource = Literal["manual", "catalog", "ai"]
 
@@ -293,7 +293,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "features": {"isbn_search": True}}
+    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True}}
 
 
 @app.get("/api/books")

@@ -4,6 +4,13 @@ import { shelfWrites } from './shelfSync'
 
 const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+    this.name = 'ApiError'
+  }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase()
   const finishWrite = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? shelfWrites.begin() : null
@@ -20,7 +27,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     })
     if (!response.ok) {
       const detail = await response.json().catch(() => null)
-      throw new Error(detail?.detail ?? `Request failed (${response.status})`)
+      throw new ApiError(detail?.detail ?? `Request failed (${response.status})`, response.status)
     }
     if (response.status === 204) return undefined as T
     return await response.json() as T
@@ -30,7 +37,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean } }>('/api/health'),
+  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean } }>('/api/health'),
   access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),

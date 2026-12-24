@@ -9,6 +9,7 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Enter a title and optional author (for example, `Sido Colette`), or a valid ISBN-10/ISBN-13. ISBN lookups match the identifier and use edition details when available. Shelf search accepts title, author, or ISBN.
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
+- Choose **Undecided** when adding a book if you haven't picked a format. Its shelf filter gathers those books; open one and use **Move to…** to place it in Physical, ePub, or Audiobook. You can also change any book's format in **Edit details**.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
 - **What are you in the mood for?** uses the genres already saved on unread books. Choose one or more themes to see books with all of them; the app does not invent theme labels.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.

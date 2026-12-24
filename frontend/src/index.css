@@ -194,6 +194,10 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .book-facts div { display: grid; gap: 5px; }
 .book-facts span { color: #a19385; font-size: 12px; }
 .book-facts strong { color: #594c42; font-size: 15px; font-weight: 400; }
+.format-move { margin-top: 18px; }
+.format-move label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; color: #827469; font-size: 13px; }
+.format-move select { max-width: 100%; border: 1px solid #cfc2b4; border-radius: 0; background: #fcfaf6; color: #76554b; padding: 6px 8px; font-size: 14px; }
+.format-move .form-error { margin: 8px 0 0; }
 .genre-list { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 24px; }
 .genre-list span { border: 1px solid #cfc2b4; border-radius: 99px; padding: 5px 12px; color: #76554b; font-size: 13px; }
 .synopsis-block { max-width: 800px; margin-top: 26px; }
@@ -334,6 +338,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .quick-add input { font-size: 13px; }
   .quick-add select { width: 82px; padding-right: 24px; background-position: right 8px center; font-size: 12px; }
   .quick-add button { padding: 0 8px; font-size: 13px; }
+  .format-filter button { padding-right: 2px; padding-left: 2px; font-size: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

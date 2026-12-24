@@ -1,4 +1,4 @@
-export type BookFormat = 'physical' | 'audiobook' | 'epub'
+export type BookFormat = 'physical' | 'audiobook' | 'epub' | 'undecided'
 export type BookStatus = 'to_read' | 'reading' | 'read'
 
 export type Book = {

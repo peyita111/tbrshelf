@@ -40,6 +40,8 @@ class HostedAccessTests(unittest.TestCase):
                 with self.subTest(method=method):
                     self.assertEqual(getattr(client, method)(path).status_code, 401)
                     self.assertEqual(getattr(client, method)(path, headers={"Authorization": "Bearer other"}).status_code, 401)
+            self.assertEqual(client.post("/api/books", json={"title": "A book", "format": "undecided"}).status_code, 401)
+            self.assertEqual(client.patch("/api/books/1", json={"format": "undecided"}).status_code, 401)
             self.assertEqual(client.post("/api/testing-write", headers={"Authorization": "Bearer owner"}).status_code, 200)
             self.assertEqual(client.get("/api/access").json(), {"can_edit": False, "auth_required": True})
             self.assertEqual(client.get("/api/access", headers={"Authorization": "Bearer owner"}).json(), {"can_edit": True, "auth_required": True})

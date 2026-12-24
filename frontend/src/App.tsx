@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { api } from './api'
+import { api, ApiError } from './api'
 import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import CoverColorPicker from './CoverColorPicker'
@@ -17,6 +17,7 @@ const formats: { id: BookFormat; label: string }[] = [
   { id: 'physical', label: 'Physical' },
   { id: 'epub', label: 'ePub' },
   { id: 'audiobook', label: 'Audiobook' },
+  { id: 'undecided', label: 'Undecided' },
 ]
 
 const filters: { id: ShelfFilter; label: string }[] = [{ id: 'all', label: 'All' }, ...formats]
@@ -62,6 +63,8 @@ export default function App() {
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [movingFormat, setMovingFormat] = useState(false)
+  const [moveFormatError, setMoveFormatError] = useState('')
   const [error, setError] = useState('')
   const [canEdit, setCanEdit] = useState(false)
   const [authRequired, setAuthRequired] = useState(false)
@@ -267,6 +270,7 @@ export default function App() {
     setMatches([])
     setEditing(false)
     setFormError('')
+    setMoveFormatError('')
   }
 
   function closeBook() {
@@ -365,8 +369,10 @@ export default function App() {
     setSaving(true)
     setError('')
     try {
-      if (requestedIsbns.length && !(await api.health()).features?.isbn_search) {
-        throw new Error('ISBN search is still updating. Please refresh the page and try again shortly.')
+      if (requestedIsbns.length || addFormat === 'undecided') {
+        const features = (await api.health()).features
+        if (requestedIsbns.length && !features?.isbn_search) throw new Error('ISBN search is still updating. Please refresh the page and try again shortly.')
+        if (addFormat === 'undecided' && !features?.undecided_format) throw new Error('The Undecided shelf is still updating. Please refresh the page and try again shortly.')
       }
       const created = await api.addBook(nextTitle, addFormat)
       setBooks((current) => [created, ...current])
@@ -499,6 +505,36 @@ export default function App() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Status could not be saved.') }
   }
 
+  async function moveToFormat(format: BookFormat) {
+    const book = selectedBook
+    if (!book || book.format !== 'undecided' || format === 'undecided' || movingFormat) return
+    setMovingFormat(true)
+    setMoveFormatError('')
+    try {
+      let updated: Book
+      try {
+        updated = await api.updateBook(book.id, { format }, book.updated_at)
+      } catch (reason) {
+        if (!(reason instanceof ApiError) || reason.status !== 409) throw reason
+        // A background lookup can update the book while the owner is choosing a format.
+        const latest = await api.book(book.id)
+        mergeBook(latest)
+        if (latest.format !== 'undecided') {
+          setError(`The format of “${book.title}” changed in another window. Check its current format before moving it again.`)
+          return
+        }
+        updated = await api.updateBook(latest.id, { format }, latest.updated_at)
+      }
+      mergeBook(updated)
+      const label = formats.find((item) => item.id === format)?.label ?? format
+      setError(`Moved “${book.title}” to ${label}.`)
+    } catch (reason) {
+      setMoveFormatError(reason instanceof Error ? reason.message : 'The format could not be changed.')
+    } finally {
+      setMovingFormat(false)
+    }
+  }
+
   async function suggestGenres() {
     if (!selectedBook) return
     setSuggesting(true)
@@ -551,6 +587,15 @@ export default function App() {
                 <div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div>
               </div>
             </div>
+            {canEdit && selectedBook.format === 'undecided' && <div className="format-move">
+              <label>Ready to choose a format?
+                <select aria-label={`Move ${selectedBook.title} to a format`} value="" disabled={movingFormat} onChange={(event) => void moveToFormat(event.target.value as BookFormat)}>
+                  <option value="" disabled>{movingFormat ? 'Moving…' : 'Move to…'}</option>
+                  {formats.filter((format) => format.id !== 'undecided').map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
+                </select>
+              </label>
+              {moveFormatError && <p className="form-error" role="alert">{moveFormatError}</p>}
+            </div>}
             {selectedBook.lookup_status === 'pending' && <p className="lookup-note" role="status">Finding the cover and book details…</p>}
             {selectedBook.lookup_status === 'not_found' && <p className="lookup-note" role="status">No clear match found.{canEdit && ' You can search for a match or add details yourself.'}</p>}
             {selectedBook.lookup_status === 'unavailable' && <p className="lookup-note" role="status">Book details aren’t available right now.{canEdit && ' You can try the search below.'}</p>}
@@ -613,7 +658,7 @@ export default function App() {
             viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} /> : (
               <div className="book-list-view">{visibleBooks.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>
             )
-          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
+          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : activeFormat === 'undecided' ? 'No undecided books here yet.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : activeFormat === 'undecided' ? (canEdit ? 'Choose Undecided when adding a book, or change its format in Edit details.' : 'Books without a chosen format will appear here.') : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
         </section>
 
         {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">←</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">→</button></div>}
