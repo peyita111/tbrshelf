@@ -208,8 +208,7 @@ function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: B
 
 const ornamentNames = [
   'candle-blue', 'greyhound', 'candle', 'apple', 'candle-pink', 'candle-arch',
-  'ladybug', 'star', 'caterpillar', 'mushrooms', 'orchid', 'hummingbird-vase',
-  'lamp-gooseneck', 'lamp-petal', 'lamp-lace', 'lamp-olive', 'plant-spotted',
+  'ladybug', 'star', 'caterpillar', 'mushrooms', 'orchid', 'hummingbird-vase', 'plant-spotted',
 ] as const
 const smallOrnaments = new Set<string>(['apple', 'ladybug', 'star', 'caterpillar', 'mushrooms'])
 
@@ -217,7 +216,6 @@ function ornamentWidth(name: string, compact: boolean) {
   if (name === 'orchid' || name === 'plant-spotted') return compact ? 150 : 190
   if (name === 'greyhound') return compact ? 150 : 170
   if (name === 'hummingbird-vase') return compact ? 140 : 160
-  if (name.startsWith('lamp-')) return compact ? 115 : 135
   if (name === 'candle-arch') return compact ? 132 : 155
   if (name.startsWith('candle')) return compact ? 95 : 115
   if (name === 'mushrooms') return compact ? 90 : 110
@@ -227,7 +225,7 @@ function ornamentWidth(name: string, compact: boolean) {
 
 function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonly string[]; width: number; onStack: boolean; lazy: boolean }) {
   const availableWidth = width - (onStack ? 16 : 44) - 4 * (ornaments.length - 1)
-  const weightFor = (ornament: string) => ornament === 'greyhound' ? 4 : ornament === 'orchid' || ornament === 'hummingbird-vase' ? 3 : ornament.startsWith('lamp-') ? 2.5 : ornament.startsWith('candle') ? 2 : ornament === 'mushrooms' ? 1.5 : 1
+  const weightFor = (ornament: string) => ornament === 'greyhound' ? 4 : ornament === 'orchid' || ornament === 'hummingbird-vase' ? 3 : ornament.startsWith('candle') ? 2 : ornament === 'mushrooms' ? 1.5 : 1
   const totalWeight = ornaments.reduce((total, ornament) => total + weightFor(ornament), 0)
   return <div className={`shelf-ornament${onStack ? ' shelf-ornament--on-stack' : ''}`} style={{ width }} aria-hidden="true">
     {ornaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: Math.floor(availableWidth * weightFor(ornament) / totalWeight) }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
