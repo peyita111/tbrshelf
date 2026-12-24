@@ -155,6 +155,7 @@ class BookCreate(BaseModel):
 
 
 class BookUpdate(BaseModel):
+    expected_updated_at: Optional[str] = Field(default=None, max_length=100)
     title: Optional[str] = Field(default=None, min_length=1, max_length=300)
     authors: Optional[List[str]] = None
     published_date: Optional[str] = None
@@ -366,6 +367,7 @@ def cover_for_color(book_id: str):
 @app.patch("/api/books/{book_id}")
 def update_book(book_id: str, payload: BookUpdate):
     updates = payload.dict(exclude_unset=True)
+    expected_updated_at = updates.pop("expected_updated_at", None)
     if not updates:
         raise HTTPException(status_code=400, detail="There are no changes to save.")
     if "synopsis" in updates:
@@ -391,11 +393,15 @@ def update_book(book_id: str, payload: BookUpdate):
         values.append("found" if updates.get("metadata_source") else "edited")
     columns.append("updated_at = ?")
     values.extend([now_iso(), book_id])
+    where = " WHERE id = ?"
+    if expected_updated_at is not None:
+        where += " AND updated_at = ?"
+        values.append(expected_updated_at)
     with connect_db() as db:
-        cursor = db.execute(
-            "UPDATE books SET " + ", ".join(columns) + " WHERE id = ?", values
-        )
+        cursor = db.execute("UPDATE books SET " + ", ".join(columns) + where, values)
         if cursor.rowcount == 0:
+            if expected_updated_at is not None and db.execute("SELECT id FROM books WHERE id = ?", (book_id,)).fetchone():
+                raise HTTPException(status_code=409, detail="This book changed in another window. Copy your edits, then cancel and reopen the book to review the latest version.")
             raise HTTPException(status_code=404, detail="Book not found.")
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
     return to_book(row)

@@ -1,12 +1,12 @@
 # TBR Shelf
 
-A private bookshelf app for managing books across Physical, Audiobooks, and ePubs. It uses React, TypeScript, Tailwind CSS, Three.js for shelf motion, Python/FastAPI, and a local SQLite database.
+A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It uses React, TypeScript, Tailwind CSS, Three.js for shelf motion, Python/FastAPI, and an online Supabase database.
 
 ## Current status
 
 - The PRD is in [`PRD.md`](PRD.md).
 - The frontend and API scaffold live in `frontend/` and `backend/`.
-- Book records are stored locally in `backend/data/bookshelf.sqlite3`.
+- The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Include an author's first or last name with the title (for example, `Sido Colette`) to help find it. When matched, only the book title is saved; otherwise the original input remains for editing or choosing a match. Shelf search also accepts title and author together.
 - All formats can appear together in one row, or be filtered by format. The shelf opens with closed spines; choose a book to turn it and show its details beside the cover.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
@@ -16,19 +16,11 @@ A private bookshelf app for managing books across Physical, Audiobooks, and ePub
 
 ## Run locally
 
-Use Python 3.9 or newer and Node.js 20.19 or newer. This workspace has pnpm available.
+Use Node.js 20.19 or newer and pnpm. To work with the online collection from the local website:
 
-1. Start the API:
+1. Copy `frontend/.env.example` to `frontend/.env.local`. Set `VITE_API_URL` to the deployed website's origin and fill in the Supabase project URL and publishable key. These settings are public project identifiers; never put a database password or secret key in this file.
 
-   ```sh
-   cd backend
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install -r requirements.txt
-   TBR_LOCAL=1 uvicorn main:app --reload --port 8000
-   ```
-
-2. In a second terminal, start the frontend:
+2. Start the frontend:
 
    ```sh
    cd frontend
@@ -36,9 +28,11 @@ Use Python 3.9 or newer and Node.js 20.19 or newer. This workspace has pnpm avai
    pnpm dev
    ```
 
-3. Open the local Vite address shown in the terminal. The frontend calls the API on `http://127.0.0.1:8000`.
+3. Open the local Vite address shown in the terminal and sign in with the bookshelf owner account to add or edit. Both sites read and write the online collection, so an internet connection is required. The original `backend/data/bookshelf.sqlite3` is preserved as a separate historical copy and is not updated by the online sites.
 
-Catalog lookup uses Google Books and Open Library. When a description is missing, the app also checks [Literal's public API](https://literal.club/developers), matching the title and author or an exact ISBN before saving a synopsis. Existing books are checked when selected; new books are checked as they are added. These lookups send the book's title, author and/or ISBN to the catalog, and saved descriptions remain on your computer. A title and any available matching details are saved locally; you can choose a different result if the automatic match is wrong. Some books have incomplete catalog records. Add `GOOGLE_BOOKS_API_KEY` to `backend/.env` if Google Books requests require a key for your usage. **Suggest 3 genres** uses the OpenAI Responses API and requires `OPENAI_API_KEY` in `backend/.env`; `OPENAI_MODEL` can override the default model. Keep API keys in the backend environment, not in frontend code. The core shelf and manual genre editing work without an OpenAI key.
+Catalog lookup uses Google Books and Open Library. When a description is missing, the app also checks [Literal's public API](https://literal.club/developers), matching the title and author or an exact ISBN before saving a synopsis. Existing books are checked when selected; new books are checked as they are added. These lookups send the book's title, author and/or ISBN to the catalog. Some books have incomplete catalog records; you can choose a different result if the automatic match is wrong. **Suggest 3 genres** uses the OpenAI Responses API when `OPENAI_API_KEY` is configured on the backend. Keep secret API keys in the backend environment, not in frontend code. The core shelf and manual genre editing work without an OpenAI key.
+
+For isolated local development, leave the three frontend settings blank and run the Python API with `TBR_LOCAL=1` on port 8000. That mode uses the separate SQLite database; it does not synchronize with the online collection.
 
 ## Version control
 
@@ -60,4 +54,4 @@ The root `vercel.json` describes the Vite and FastAPI services. The hosted app u
    - `SHELF_OWNER_USER_ID`: the owner Auth user's UUID, not the Supabase dashboard account ID.
 4. Deploy only after these settings and the import are in place. Verify anonymous users can browse but cannot add, edit, delete, fill descriptions, or trigger genre suggestions, and verify the owner can sign in and edit.
 
-The snapshot is a copy, not automatic synchronization with the local SQLite database. After moving online, use the hosted site for edits or explicitly migrate new local changes.
+The original SQLite import was a one-time snapshot. Configure the local frontend to use the hosted API as described above to work with the live online collection.

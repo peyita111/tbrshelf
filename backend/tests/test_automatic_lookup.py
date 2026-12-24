@@ -48,6 +48,16 @@ class AutomaticLookupTests(unittest.TestCase):
         book = main.create_book(main.BookCreate(title=title, format="physical"), tasks)
         return book, tasks
 
+    def test_stale_edits_do_not_overwrite_a_newer_change(self):
+        book, _ = self.add_book()
+        changed = main.update_book(book["id"], main.BookUpdate(title="Updated elsewhere", expected_updated_at=book["updated_at"]))
+        with self.assertRaises(HTTPException) as conflict:
+            main.update_book(book["id"], main.BookUpdate(title="Stale edit", expected_updated_at=book["updated_at"]))
+        self.assertEqual(conflict.exception.status_code, 409)
+        self.assertEqual(main.get_book(book["id"])["title"], "Updated elsewhere")
+        saved = main.update_book(book["id"], main.BookUpdate(title="Reviewed edit", expected_updated_at=changed["updated_at"]))
+        self.assertEqual(saved["title"], "Reviewed edit")
+
     def test_add_saves_immediately_then_fills_catalog_details(self):
         book, tasks = self.add_book()
         self.assertEqual(book["lookup_status"], "pending")

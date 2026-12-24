@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
 import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import { matchesShelfSearch } from './bookSearch'
 import { chooseRandomBook } from './recommendation'
+import { shelfWrites } from './shelfSync'
 import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
 
 type ShelfFilter = BookFormat | 'all'
@@ -83,9 +84,13 @@ export default function App() {
   const activeDescriptionLookups = useRef(new Set<string>())
   const startedEnrichments = useRef(new Set<string>())
   const requestedCatalogTitles = useRef(new Set<string>())
+  const editingRef = useRef(false)
+  const refreshShelfRef = useRef<() => void>(() => {})
   const shelfRef = useRef<HTMLElement>(null)
   const detailsRef = useRef<HTMLElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => { editingRef.current = editing }, [editing])
 
   function mergeBook(updated: Book) {
     setBooks((current) => current.map((book) =>
@@ -94,11 +99,47 @@ export default function App() {
   }
 
   useEffect(() => {
-    api.books()
-      .then(setBooks)
-      .catch((reason: Error) => setError(`Could not reach your bookshelf: ${reason.message}`))
-      .finally(() => setLoading(false))
+    let cancelled = false
+    let inFlight = false
+    const refresh = async () => {
+      const snapshot = shelfWrites.snapshot()
+      if (inFlight || snapshot === null || editingRef.current) return
+      inFlight = true
+      try {
+        const latest = await api.books()
+        if (!cancelled) {
+          setBooks((current) => shelfWrites.isCurrent(snapshot) && !editingRef.current ? latest : current)
+          setError((current) => current.startsWith('Could not reach your bookshelf:') ? '' : current)
+        }
+      } catch (reason) {
+        if (!cancelled) {
+          setError((current) => current || `Could not reach your bookshelf: ${reason instanceof Error ? reason.message : 'Please try again.'}`)
+        }
+      } finally {
+        inFlight = false
+        if (!cancelled) setLoading(false)
+      }
+    }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    refreshShelfRef.current = () => void refresh()
+    void refresh()
+    const timer = window.setInterval(refreshWhenVisible, 15000)
+    window.addEventListener('focus', refreshWhenVisible)
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      cancelled = true
+      refreshShelfRef.current = () => {}
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshWhenVisible)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!editing) refreshShelfRef.current()
+  }, [editing])
 
   useEffect(() => {
     let cancelled = false
@@ -373,7 +414,7 @@ export default function App() {
     if (editFormat !== editingOriginal.format) updates.format = editFormat
     if (!Object.keys(updates).length) { setEditing(false); return }
     try {
-      const updated = await api.updateBook(selectedBook.id, updates)
+      const updated = await api.updateBook(selectedBook.id, updates, editingOriginal.updated_at)
       mergeBook(updated)
       setEditing(false)
     } catch (reason) {
@@ -406,7 +447,7 @@ export default function App() {
         isbn: match.isbn,
         metadata_source: match.provider,
         metadata_id: match.provider_id,
-      })
+      }, selectedBook.updated_at)
       if (match.provider === 'Open Library' && match.provider_id && catalogTitle) {
         requestedCatalogTitles.current.add(match.provider_id)
         setCatalogTitles((current) => ({ ...current, [match.provider_id!]: catalogTitle }))
@@ -423,7 +464,7 @@ export default function App() {
 
   async function changeStatus(status: BookStatus) {
     if (!selectedBook) return
-    try { mergeBook(await api.updateBook(selectedBook.id, { status })) }
+    try { mergeBook(await api.updateBook(selectedBook.id, { status }, selectedBook.updated_at)) }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Status could not be saved.') }
   }
 

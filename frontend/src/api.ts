@@ -1,25 +1,32 @@
 import type { Book, BookFormat, CatalogMatch } from './types'
 import { supabase } from './auth'
+import { shelfWrites } from './shelfSync'
 
-const API_BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
+const API_BASE = import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const headers = new Headers(options?.headers)
-  headers.set('Content-Type', 'application/json')
-  if (supabase) {
-    const { data: { session } } = await supabase.auth.getSession()
-    if (session) headers.set('Authorization', `Bearer ${session.access_token}`)
+  const method = (options?.method ?? 'GET').toUpperCase()
+  const finishWrite = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? shelfWrites.begin() : null
+  try {
+    const headers = new Headers(options?.headers)
+    headers.set('Content-Type', 'application/json')
+    if (supabase) {
+      const { data: { session } } = await supabase.auth.getSession()
+      if (session) headers.set('Authorization', `Bearer ${session.access_token}`)
+    }
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    })
+    if (!response.ok) {
+      const detail = await response.json().catch(() => null)
+      throw new Error(detail?.detail ?? `Request failed (${response.status})`)
+    }
+    if (response.status === 204) return undefined as T
+    return await response.json() as T
+  } finally {
+    finishWrite?.()
   }
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  })
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null)
-    throw new Error(detail?.detail ?? `Request failed (${response.status})`)
-  }
-  if (response.status === 204) return undefined as T
-  return response.json() as Promise<T>
 }
 
 export const api = {
@@ -32,10 +39,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ title, format }),
     }),
-  updateBook: (id: string, values: Partial<Book>) =>
+  updateBook: (id: string, values: Partial<Book>, expectedUpdatedAt?: string) =>
     request<Book>(`/api/books/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(values),
+      body: JSON.stringify({ ...values, ...(expectedUpdatedAt ? { expected_updated_at: expectedUpdatedAt } : {}) }),
     }),
   deleteBook: (id: string) => request<void>(`/api/books/${id}`, { method: 'DELETE' }),
   catalogSearch: (query: string) =>
