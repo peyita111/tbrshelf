@@ -52,6 +52,38 @@ export function ornamentsCanGoOnStack(ornaments: readonly string[]) {
   return ornaments.every((ornament) => ornament !== 'greyhound' && !ornament.startsWith('candle'))
 }
 
+export type ShelfDecorationRow = { bookCount: number; usedWidth: number; stackIndices: number[] }
+export type ShelfDecorationOption = { name: string; width: number; canStack: boolean }
+export type ShelfDecorationPlan = { name: string; width: number; stackIndex: number | null } | null
+
+/** Pick a changing selection without adding shelves or crowding out books. */
+export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth: number, options: ShelfDecorationOption[], seed: string): ShelfDecorationPlan[] {
+  const plans: ShelfDecorationPlan[] = rows.map(() => null)
+  const totalBooks = rows.reduce((total, row) => total + row.bookCount, 0)
+  const eligible = rows.flatMap((row, index) => row.bookCount >= 3 ? [index] : [])
+  if (totalBooks < 4 || !eligible.length || !options.length) return plans
+
+  const budget = Math.min(Math.floor(totalBooks / 4), Math.ceil(eligible.length * .65), options.length > 1 ? options.length - 1 : options.length)
+  const usedNames = new Set<string>()
+  for (const rowIndex of shuffledForShelf(eligible, `${seed}:rows`)) {
+    if (usedNames.size >= budget) break
+    const row = rows[rowIndex]
+    const choices = shuffledForShelf(options, `${seed}:row:${rowIndex}`)
+    for (const option of choices) {
+      if (usedNames.has(option.name)) continue
+      const canStand = row.usedWidth + option.width <= availableWidth
+      const canStack = option.canStack && row.stackIndices.length > 0
+      if (!canStand && !canStack) continue
+      const useStack = canStack && (!canStand || numberFor(`${seed}:stack:${rowIndex}:${option.name}`) % 2 === 0)
+      const stackIndex = useStack ? row.stackIndices[numberFor(`${seed}:stack-index:${rowIndex}`) % row.stackIndices.length] : null
+      plans[rowIndex] = { name: option.name, width: option.width, stackIndex }
+      usedNames.add(option.name)
+      break
+    }
+  }
+  return plans
+}
+
 export function shelfDecorationPlacement(rowKey: string, itemCount: number, stackIndices: number[], stackRowOrder: number) {
   const seed = numberFor(`decoration:${rowKey}`)
   // Include both kinds of placement when several shelves contain stacks.
@@ -128,15 +160,16 @@ export function shelfBookLayout(book: Pick<Book, 'id' | 'page_count'>, index: nu
 export type ShelfPackingItem<T> = { value: T; width: number; gapBefore: number }
 export type PackedShelfRow<T> = { items: ShelfPackingItem<T>[]; hasOrnament: boolean }
 
-/** Pack the books into shelves, leaving room for each row's ornament when possible. */
+/** Pack books into shelves, optionally reserving room for an ornament. */
 export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: number, ornamentWidth: number | ((rowIndex: number) => number)): PackedShelfRow<T>[] {
   const rows: PackedShelfRow<T>[] = []
-  const normalWidth = (rowIndex: number) => Math.max(1, availableWidth - (typeof ornamentWidth === 'function' ? ornamentWidth(rowIndex) : ornamentWidth))
+  const reservedWidth = (rowIndex: number) => typeof ornamentWidth === 'function' ? ornamentWidth(rowIndex) : ornamentWidth
+  const normalWidth = (rowIndex: number) => Math.max(1, availableWidth - reservedWidth(rowIndex))
   let row: ShelfPackingItem<T>[] = []
   let used = 0
 
   const flush = () => {
-    if (row.length) rows.push({ items: row, hasOrnament: true })
+    if (row.length) rows.push({ items: row, hasOrnament: reservedWidth(rows.length) > 0 })
     row = []
     used = 0
   }
@@ -159,7 +192,7 @@ export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: n
   // Avoid a mostly empty final shelf when books can be shared with the row above.
   const last = rows[rows.length - 1]
   const previous = rows[rows.length - 2]
-  if (last?.hasOrnament && previous?.hasOrnament) {
+  if (last && previous && (last.hasOrnament || reservedWidth(rows.length - 1) === 0) && (previous.hasOrnament || reservedWidth(rows.length - 2) === 0)) {
     const originalGaps = new Map(items.map((item) => [item.value, item.gapBefore]))
     const rowWidth = (entries: ShelfPackingItem<T>[]) => entries.reduce((sum, entry) => sum + entry.width + entry.gapBefore, 0)
     while (previous.items.length > 1) {

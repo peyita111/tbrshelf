@@ -135,11 +135,13 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .stack-book::after { position: absolute; top: 3px; right: 3px; bottom: 3px; width: 5px; border-left: 1px solid var(--book-accent); background: #f3e8d2a8; content: ''; }
 .stack-book > span:first-child { color: var(--book-accent); font-family: Georgia, serif; font-size: 11px; }
 .stack-book-title { display: block; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; font-family: "IM Fell DW Pica", Georgia, serif; font-size: var(--stack-title-size, 10px); line-height: .94; text-transform: uppercase; }
-.shelf-ornament { display: flex; height: 245px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 8px; pointer-events: none; }
+.shelf-ornament { display: flex; height: 245px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 22px; pointer-events: none; }
 .shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 175px; filter: drop-shadow(0 0 1px #77695b80); }
 .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 230px; }
+.shelf-ornament img.shelf-ornament--candle-arch { max-height: 200px; transform: translateY(5.2%); }
 .shelf-ornament img.shelf-ornament--orchid { max-height: 205px; }
+.shelf-ornament img.shelf-ornament--plant-spotted { max-height: 190px; transform: translateY(2.3%); }
 .shelf-ornament img.shelf-ornament--hummingbird-vase { max-height: 160px; transform: translateY(8.07%); }
 .shelf-ornament img[class*='shelf-ornament--lamp-'] { max-height: 155px; }
 .shelf-ornament img.shelf-ornament--lamp-gooseneck { transform: translateY(7.4%); }
@@ -151,8 +153,9 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-ornament img.shelf-ornament--ladybug { max-height: 23px; }
 .shelf-ornament img.shelf-ornament--caterpillar { max-height: 20px; }
 .shelf-ornament img.shelf-ornament--mushrooms { max-height: 44px; }
-.shelf-ornament--on-stack { height: auto; }
+.shelf-ornament--on-stack { height: auto; padding: 0 8px; }
 .shelf-ornament--on-stack img.shelf-ornament--orchid { max-height: 155px; }
+.shelf-ornament--on-stack img.shelf-ornament--plant-spotted { max-height: 135px; }
 .shelf-ornament--on-stack img.shelf-ornament--hummingbird-vase { max-height: 125px; }
 .shelf-ornament--on-stack img[class*='shelf-ornament--lamp-'] { max-height: 125px; }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; }
@@ -343,11 +346,14 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-ornament { height: 190px; }
   .shelf-ornament img.shelf-ornament--greyhound { max-height: 145px; }
   .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 180px; }
+  .shelf-ornament img.shelf-ornament--candle-arch { max-height: 155px; }
   .shelf-ornament img.shelf-ornament--orchid { max-height: 160px; }
+  .shelf-ornament img.shelf-ornament--plant-spotted { max-height: 150px; }
   .shelf-ornament img.shelf-ornament--hummingbird-vase { max-height: 130px; }
   .shelf-ornament img[class*='shelf-ornament--lamp-'] { max-height: 125px; }
   .shelf-ornament--on-stack { height: auto; }
   .shelf-ornament--on-stack img.shelf-ornament--orchid { max-height: 130px; }
+  .shelf-ornament--on-stack img.shelf-ornament--plant-spotted { max-height: 110px; }
   .shelf-ornament--on-stack img.shelf-ornament--hummingbird-vase { max-height: 105px; }
   .shelf-ornament--on-stack img[class*='shelf-ornament--lamp-'] { max-height: 105px; }
   .shelf-ornament img.shelf-ornament--apple { max-height: 34px; }
