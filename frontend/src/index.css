@@ -125,11 +125,11 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .stack-book::after { position: absolute; top: 3px; right: 3px; bottom: 3px; width: 5px; border-left: 1px solid var(--book-accent); background: #f3e8d2a8; content: ''; }
 .stack-book > span:first-child { color: var(--book-accent); font-family: Georgia, serif; font-size: 11px; }
 .stack-book-title { min-width: 0; overflow: hidden; font-family: "Jessie Buckley", Georgia, serif; font-size: 11px; line-height: 1; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
-.shelf-ornament { display: flex; height: 135px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 8px; margin-left: auto; pointer-events: none; }
-.shelf-ornament img { display: block; width: auto; max-width: calc(50% - 4px); max-height: 100%; object-fit: contain; }
-.shelf-ornament img:only-child { max-width: 100%; }
+.shelf-ornament { display: flex; height: 135px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; margin-left: auto; pointer-events: none; }
+.shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 108px; filter: drop-shadow(0 0 1px #77695b80); }
-.shelf-ornament img.shelf-ornament--candle { max-height: 125px; }
+.shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 125px; }
+.shelf-ornament img.shelf-ornament--star { max-height: 46px; }
 .shelf-ornament img.shelf-ornament--apple { max-height: 59px; }
 .shelf-ornament img.shelf-ornament--ladybug { max-height: 58px; }
 .shelf-ornament img.shelf-ornament--caterpillar { max-height: 50px; }
@@ -253,7 +253,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-inline-details { height: 290px; }
   .shelf-ornament { height: 105px; }
   .shelf-ornament img.shelf-ornament--greyhound { max-height: 85px; }
-  .shelf-ornament img.shelf-ornament--candle { max-height: 100px; }
+  .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 100px; }
   .shelf-ornament img.shelf-ornament--apple, .shelf-ornament img.shelf-ornament--ladybug { max-height: 48px; }
   .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }

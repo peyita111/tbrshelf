@@ -196,7 +196,19 @@ function HorizontalBook({ book, onSelect }: { book: Book; onSelect: () => void }
   </button>
 }
 
-const ornaments = ['greyhound', 'candle', 'apple', 'ladybug', 'caterpillar'] as const
+const compactOrnaments = [
+  ['greyhound'],
+  ['candle-blue', 'candle', 'candle-pink'],
+  ['star'],
+  ['apple'],
+  ['ladybug'],
+  ['caterpillar'],
+] as const
+const wideOrnaments = [
+  ['candle-blue', 'candle', 'candle-pink', 'star'],
+  ['greyhound', 'ladybug'],
+  ['apple', 'caterpillar'],
+] as const
 type ShelfUnit =
   | { kind: 'book'; book: Book; layout: ShelfBookLayout; selected: boolean; width: number; detailsWidth: number }
   | { kind: 'stack'; books: Book[]; width: number }
@@ -227,7 +239,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   }, [])
 
   const availableWidth = Math.max(220, (shelfWidth || Math.min(window.innerWidth - 36, 1100)) - (compact ? 28 : 52))
-  const ornamentWidth = compact ? 58 : 132
+  const ornamentWidth = compact ? 72 : 132
   const maxSpineWidth = Math.max(48, Math.min(compact ? 110 : 160, availableWidth - 156))
   const layouts = books.map((book, index) => {
     const layout = shelfBookLayout(book, index, compact)
@@ -321,9 +333,9 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   return (
     <div ref={shelvesRef} className="shelf-rows" aria-label="Books on your shelf">
       {rows.map((row, rowIndex) => {
-        const rowOrnaments = compact
-          ? [ornaments[rowIndex % ornaments.length]]
-          : [ornaments[(rowIndex * 2) % ornaments.length], ornaments[(rowIndex * 2 + 1) % ornaments.length]]
+        const groups = compact ? compactOrnaments : wideOrnaments
+        const rowOrnaments: readonly string[] = groups[rowIndex % groups.length]
+        const ornamentMaxWidth = Math.floor((ornamentWidth - 4 * (rowOrnaments.length - 1)) / rowOrnaments.length)
         const first = row.items[0].value
         const rowKey = first.kind === 'book' ? first.book.id : first.books[0].id
         return <div className="shelf-row" key={rowKey}>
@@ -337,7 +349,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
                   {unit.selected && details && <InlineDetails width={unit.detailsWidth}>{details}</InlineDetails>}
                 </div>)}
             {row.hasOrnament && <div className="shelf-ornament" style={{ width: ornamentWidth }} aria-hidden="true">
-              {rowOrnaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} alt="" loading={rowIndex > 1 ? 'lazy' : 'eager'} />)}
+              {rowOrnaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: ornamentMaxWidth }} alt="" loading={rowIndex > 1 ? 'lazy' : 'eager'} />)}
             </div>}
           </div>
         </div>
