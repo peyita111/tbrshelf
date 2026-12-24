@@ -18,6 +18,9 @@ frontend/*.tsbuildinfo
 inspo/
 frontend/public/fonts/*
 !frontend/public/fonts/Jessie Buckley.otf
+!frontend/public/fonts/IMFellDWPica-Regular.ttf
+!frontend/public/fonts/IMFellDWPica-Italic.ttf
+!frontend/public/fonts/IMFellDWPica-OFL.txt
 !frontend/public/fonts/Lovers in New York.otf
 !frontend/public/fonts/Lovers in New York - Bold.otf
 !frontend/public/fonts/Wisteria Tale.otf

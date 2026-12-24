@@ -1,8 +1,18 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Jessie Buckley";
-  src: url("/fonts/Jessie%20Buckley.otf") format("opentype");
+  font-family: "IM Fell DW Pica";
+  src: url("/fonts/IMFellDWPica-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IM Fell DW Pica";
+  src: url("/fonts/IMFellDWPica-Italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 400;
   font-display: swap;
 }
 
@@ -27,7 +37,7 @@
 }
 
 :root {
-  font-family: "Jessie Buckley", Georgia, serif;
+  font-family: "IM Fell DW Pica", Georgia, serif;
   color: #29231f;
   background: #f7f5f0;
   font-synthesis: none;
@@ -52,7 +62,7 @@ a { color: inherit; }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; max-width: 1500px; margin: 0 auto; padding: 22px 0; }
 .brand-mark { color: var(--wine); font-family: "Wisteria Tale", Georgia, serif; font-size: clamp(25px, 3vw, 34px); line-height: 1; text-decoration: none; white-space: nowrap; }
 .brand-mark span { display: inline-block; margin-left: 7px; color: #9a775d; font-family: Georgia, serif; font-size: 12px; vertical-align: top; }
-.header-caption, .hero-label, .section-label { font-family: "Jessie Buckley", Georgia, serif; font-size: 11px; letter-spacing: .17em; text-transform: uppercase; }
+.header-caption, .hero-label, .section-label { font-family: "IM Fell DW Pica", Georgia, serif; font-size: 11px; letter-spacing: .17em; text-transform: uppercase; }
 .header-caption { color: #91867b; }
 .archive-button { border: 0; background: transparent; color: #5f514b; padding: 6px 0; font-size: 15px; white-space: nowrap; }
 .archive-button:hover, .text-button:hover, .more-actions button:hover { color: var(--wine); }
@@ -111,7 +121,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .spine-face::before { position: absolute; inset: 4px; border: 1px solid var(--book-accent); content: ''; opacity: .45; pointer-events: none; }
 .spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spine-ornament { position: relative; z-index: 1; color: var(--book-accent); font-family: Georgia, serif; font-size: 16px; line-height: 1; }
-.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: visible; overflow-wrap: anywhere; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: var(--spine-title-size, 15px); line-height: .94; text-align: center; text-transform: uppercase; transform: scale(var(--spine-title-scale, 1)); transform-origin: center; writing-mode: vertical-rl; }
+.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: visible; overflow-wrap: anywhere; color: var(--book-ink); font-family: "IM Fell DW Pica", Georgia, serif; font-size: var(--spine-title-size, 15px); line-height: .94; text-align: center; text-transform: uppercase; transform: scale(var(--spine-title-scale, 1)); transform-origin: center; writing-mode: vertical-rl; }
 .spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
@@ -124,7 +134,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .stack-book { position: relative; display: flex; width: var(--stack-width, 100%); min-height: var(--stack-thickness, 30px); height: auto; align-items: center; gap: 7px; overflow: hidden; border: 1px solid #00000020; border-radius: 2px 4px 4px 2px; background-color: var(--book-color); background-image: repeating-linear-gradient(175deg, #ffffff0c 0 1px, transparent 1px 6px); color: var(--book-ink); padding: 2px 12px 2px 9px; text-align: left; box-shadow: 2px 3px 4px #33241b17; }
 .stack-book::after { position: absolute; top: 3px; right: 3px; bottom: 3px; width: 5px; border-left: 1px solid var(--book-accent); background: #f3e8d2a8; content: ''; }
 .stack-book > span:first-child { color: var(--book-accent); font-family: Georgia, serif; font-size: 11px; }
-.stack-book-title { display: block; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; font-family: "Jessie Buckley", Georgia, serif; font-size: var(--stack-title-size, 10px); line-height: .94; text-transform: uppercase; }
+.stack-book-title { display: block; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; font-family: "IM Fell DW Pica", Georgia, serif; font-size: var(--stack-title-size, 10px); line-height: .94; text-transform: uppercase; }
 .shelf-ornament { display: flex; height: 245px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 8px; pointer-events: none; }
 .shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 175px; filter: drop-shadow(0 0 1px #77695b80); }

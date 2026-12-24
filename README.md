@@ -39,7 +39,7 @@ For isolated local development, leave the three frontend settings blank and run 
 
 The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code, product requirements, and the fonts used by the site. The local database, environment files, unused fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
 
-The interface uses Jessie Buckley, Wisteria Tale, and Lovers in New York. Their font files are in `frontend/public/fonts/` and are included in the site build.
+The interface uses IM Fell DW Pica, Wisteria Tale, and Lovers in New York. Their font files are in `frontend/public/fonts/` and are included in the site build. IM Fell DW Pica is distributed under the included SIL Open Font License.
 
 ## Online bookshelf
 
