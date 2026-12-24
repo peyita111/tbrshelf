@@ -209,18 +209,21 @@ const compactOrnaments = [
   ['ladybug'],
   ['star'],
   ['caterpillar'],
+  ['mushrooms'],
 ] as const
 const wideOrnaments = [
   ['candle-blue', 'candle-pink'],
   ['candle', 'star'],
   ['greyhound', 'ladybug'],
-  ['apple', 'caterpillar'],
+  ['apple', 'caterpillar', 'mushrooms'],
 ] as const
 
 function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonly string[]; width: number; onStack: boolean; lazy: boolean }) {
-  const ornamentMaxWidth = Math.floor((width - 16 - 4 * (ornaments.length - 1)) / ornaments.length)
+  const availableWidth = width - 16 - 4 * (ornaments.length - 1)
+  const weightFor = (ornament: string) => ornament === 'mushrooms' ? 1.5 : 1
+  const totalWeight = ornaments.reduce((total, ornament) => total + weightFor(ornament), 0)
   return <div className={`shelf-ornament${onStack ? ' shelf-ornament--on-stack' : ''}`} style={{ width }} aria-hidden="true">
-    {ornaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: ornamentMaxWidth }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
+    {ornaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: Math.floor(availableWidth * weightFor(ornament) / totalWeight) }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
   </div>
 }
 
@@ -254,7 +257,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   }, [])
 
   const availableWidth = Math.max(220, (shelfWidth || Math.min(window.innerWidth - 36, 1100)) - (compact ? 44 : 52))
-  const ornamentWidth = compact ? 84 : 150
+  const ornamentWidth = compact ? 84 : 180
   const maxSpineWidth = Math.max(48, Math.min(compact ? 110 : 160, availableWidth - 156))
   const layouts = books.map((book, index) => {
     const layout = shelfBookLayout(book, index, compact)

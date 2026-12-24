@@ -133,6 +133,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-ornament img.shelf-ornament--apple { max-height: 59px; }
 .shelf-ornament img.shelf-ornament--ladybug { max-height: 58px; }
 .shelf-ornament img.shelf-ornament--caterpillar { max-height: 50px; }
+.shelf-ornament img.shelf-ornament--mushrooms { max-height: 65px; }
 .shelf-ornament--on-stack { height: auto; }
 .shelf-ornament--on-stack img.shelf-ornament--candle, .shelf-ornament--on-stack img.shelf-ornament--candle-blue, .shelf-ornament--on-stack img.shelf-ornament--candle-pink { max-height: 155px; }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; }
@@ -259,6 +260,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-ornament--on-stack { height: auto; }
   .shelf-ornament--on-stack img.shelf-ornament--candle, .shelf-ornament--on-stack img.shelf-ornament--candle-blue, .shelf-ornament--on-stack img.shelf-ornament--candle-pink { max-height: 125px; }
   .shelf-ornament img.shelf-ornament--apple, .shelf-ornament img.shelf-ornament--ladybug { max-height: 48px; }
+  .shelf-ornament img.shelf-ornament--mushrooms { max-height: 55px; }
   .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }
   .book-details { padding-top: 35px; }
