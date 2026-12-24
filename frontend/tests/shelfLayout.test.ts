@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -52,6 +52,16 @@ test('decorations have repeatable, varied placements and can sit on a stack', ()
   assert.equal(shelfDecorationPlacement('first stack', 4, [1], 0).stackIndex, 1)
   assert.equal(shelfDecorationPlacement('second stack', 4, [1], 1).stackIndex, null)
   assert.equal(shelfDecorationPlacement('no stack', 4, [], -1).stackIndex, null)
+})
+
+test('candles and the dog stay on the shelf while other trinkets can sit on books', () => {
+  for (const item of ['candle', 'candle-blue', 'candle-pink', 'greyhound']) {
+    assert.equal(ornamentsCanGoOnStack([item]), false)
+    assert.equal(ornamentsCanGoOnStack(['star', item]), false)
+  }
+  for (const item of ['orchid', 'star', 'apple', 'ladybug', 'caterpillar', 'mushrooms']) {
+    assert.equal(ornamentsCanGoOnStack([item]), true)
+  }
 })
 
 test('page count makes both upright and horizontal books visibly thicker', () => {
@@ -122,6 +132,18 @@ test('books wrap into vertical shelves without losing or reordering them', () =>
     assert.ok(used + (row.hasOrnament ? 58 : 0) <= 340)
     assert.equal(row.items[0].gapBefore, 0)
   }
+})
+
+test('wide ornaments get enough room without losing books or causing overflow', () => {
+  const items = [80, 70, 210, 100, 140, 55, 90, 95].map((width, index) => ({ value: index, width, gapBefore: 7 }))
+  const ornamentWidth = (row: number) => row % 2 ? 84 : 140
+  const rows = packShelfRows(items, 320, ornamentWidth)
+  assert.deepEqual(rows.flatMap((row) => row.items.map((item) => item.value)), items.map((item) => item.value))
+  rows.forEach((row, index) => {
+    const used = row.items.reduce((sum, item) => sum + item.width + item.gapBefore, 0)
+    assert.ok(used + (row.hasOrnament ? ornamentWidth(index) : 0) <= 320)
+    assert.equal(row.items[0].gapBefore, 0)
+  })
 })
 
 test('an open book gets room for its cover and details without forcing horizontal scrolling', () => {

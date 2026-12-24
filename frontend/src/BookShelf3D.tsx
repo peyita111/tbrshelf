@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, numberFor, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForTitle } from './shelfLayout'
+import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
@@ -210,17 +210,20 @@ const compactOrnaments = [
   ['star'],
   ['caterpillar'],
   ['mushrooms'],
+  ['orchid'],
 ] as const
 const wideOrnaments = [
   ['candle-blue', 'candle-pink'],
   ['candle', 'star'],
   ['greyhound', 'ladybug'],
   ['apple', 'caterpillar', 'mushrooms'],
+  ['orchid'],
 ] as const
+const stackOrnaments = [['apple'], ['ladybug'], ['star'], ['caterpillar'], ['mushrooms'], ['orchid']] as const
 
 function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonly string[]; width: number; onStack: boolean; lazy: boolean }) {
   const availableWidth = width - 16 - 4 * (ornaments.length - 1)
-  const weightFor = (ornament: string) => ornament === 'mushrooms' ? 1.5 : 1
+  const weightFor = (ornament: string) => ornament === 'greyhound' ? 4 : ornament === 'orchid' ? 3 : ornament.startsWith('candle') ? 2 : ornament === 'mushrooms' ? 1.5 : 1
   const totalWeight = ornaments.reduce((total, ornament) => total + weightFor(ornament), 0)
   return <div className={`shelf-ornament${onStack ? ' shelf-ornament--on-stack' : ''}`} style={{ width }} aria-hidden="true">
     {ornaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: Math.floor(availableWidth * weightFor(ornament) / totalWeight) }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
@@ -257,7 +260,6 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   }, [])
 
   const availableWidth = Math.max(220, (shelfWidth || Math.min(window.innerWidth - 36, 1100)) - (compact ? 44 : 52))
-  const ornamentWidth = compact ? 84 : 180
   const maxSpineWidth = Math.max(48, Math.min(compact ? 110 : 160, availableWidth - 156))
   const layouts = books.map((book, index) => {
     const layout = shelfBookLayout(book, index, compact)
@@ -347,23 +349,38 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
     }
     return { value: unit, width: unit.width, gapBefore }
   })
-  const rows = packShelfRows(entries, availableWidth, ornamentWidth)
   const ornamentGroups: readonly (readonly string[])[] = compact ? compactOrnaments : wideOrnaments
-  const shuffledOrnaments = shuffledForShelf(ornamentGroups, books[0]?.id ?? 'empty shelf')
-  const stackRows = rows.flatMap((row, index) => row.hasOrnament && row.items.some(({ value }) => value.kind === 'stack') ? [index] : [])
+  const shuffled = shuffledForShelf(ornamentGroups, books[0]?.id ?? 'empty shelf')
+  const isTallGroup = (group: readonly string[]) => group.some((name) => name === 'orchid' || name === 'greyhound' || name.startsWith('candle'))
+  const shuffledOrnaments = [...shuffled.filter(isTallGroup), ...shuffled.filter((group) => !isTallGroup(group))]
+  const ornamentsForRow = (rowIndex: number) => shuffledOrnaments[rowIndex % shuffledOrnaments.length]
+  const ornamentWidthForRow = (rowIndex: number) => compact
+    ? ornamentsForRow(rowIndex).some((name) => name === 'orchid' || name === 'greyhound') ? 140 : 84
+    : 180
+  const rows = packShelfRows(entries, availableWidth, ornamentWidthForRow)
+  const allStackRows = rows.flatMap((row, index) => row.items.some(({ value }) => value.kind === 'stack') ? [index] : [])
+  const stackRows = allStackRows.filter((index) => rows[index].hasOrnament && ornamentsCanGoOnStack(ornamentsForRow(index)))
+  const shuffledStackOrnaments = shuffledForShelf(stackOrnaments, `${books[0]?.id ?? 'empty shelf'}:stacks`)
 
   return (
     <div ref={shelvesRef} className="shelf-rows" aria-label="Books on your shelf">
       {rows.map((row, rowIndex) => {
-        const rowOrnaments = shuffledOrnaments[rowIndex % shuffledOrnaments.length]
+        const rowOrnaments = ornamentsForRow(rowIndex)
+        const ornamentWidth = ornamentWidthForRow(rowIndex)
         const first = row.items[0].value
         const rowKey = first.kind === 'book' ? first.book.id : first.books[0].id
         const stackIndices = row.items.flatMap(({ value }, index) => value.kind === 'stack' ? [index] : [])
-        const placement = shelfDecorationPlacement(rowKey, row.items.length, stackIndices, stackRows.indexOf(rowIndex))
-        const decoration = (width: number, onStack: boolean) => <ShelfOrnament ornaments={rowOrnaments} width={width} onStack={onStack} lazy={rowIndex > 1} />
+        const placement = shelfDecorationPlacement(rowKey, row.items.length, ornamentsCanGoOnStack(rowOrnaments) ? stackIndices : [], stackRows.indexOf(rowIndex))
+        const stackOrder = allStackRows.indexOf(rowIndex)
+        const bonusOptions = shuffledStackOrnaments.filter((group) => group.every((name) => !rowOrnaments.includes(name)))
+        const bonusOrnaments: readonly string[] = bonusOptions[stackOrder % bonusOptions.length] ?? []
+        const bonusStackIndex = placement.stackIndex === null && stackOrder >= 0 && (stackOrder === 0 || numberFor(`bonus:${rowKey}`) % 2 === 0)
+          ? stackIndices[numberFor(`stack:${rowKey}`) % stackIndices.length] : null
+        const decoration = (ornaments: readonly string[], width: number, onStack: boolean) => <ShelfOrnament ornaments={ornaments} width={width} onStack={onStack} lazy={rowIndex > 1} />
         const items = row.items.map(({ value: unit, gapBefore }, index) => unit.kind === 'stack'
           ? <div className="shelf-stack" key={unit.books[0].id} style={{ width: unit.width, marginLeft: gapBefore }}>
-              {row.hasOrnament && placement.stackIndex === index && decoration(unit.width, true)}
+              {row.hasOrnament && placement.stackIndex === index ? decoration(rowOrnaments, unit.width, true)
+                : bonusStackIndex === index ? decoration(bonusOrnaments, unit.width, true) : null}
               {unit.books.map((book) => <HorizontalBook key={book.id} book={book} compact={compact} onSelect={() => onSelect(book)} />)}
             </div>
           : <div className="shelf-book-group" key={unit.book.id} style={{ width: unit.width, marginLeft: gapBefore }}>
@@ -371,7 +388,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
               {unit.selected && details && <InlineDetails width={unit.detailsWidth}>{details}</InlineDetails>}
             </div>)
         if (row.hasOrnament && placement.stackIndex === null) {
-          items.splice(placement.insertAt, 0, <div key="ornament">{decoration(ornamentWidth, false)}</div>)
+          items.splice(placement.insertAt, 0, <div key="ornament">{decoration(rowOrnaments, ornamentWidth, false)}</div>)
         }
         return <div className="shelf-row" key={rowKey}>
           <div className="shelf-row-content" style={{ justifyContent: placement.alignment }}>

@@ -47,6 +47,11 @@ export function shuffledForShelf<T>(values: readonly T[], key: string): T[] {
   return result
 }
 
+/** Candles and the dog always stand on the shelf itself. */
+export function ornamentsCanGoOnStack(ornaments: readonly string[]) {
+  return ornaments.every((ornament) => ornament !== 'greyhound' && !ornament.startsWith('candle'))
+}
+
 export function shelfDecorationPlacement(rowKey: string, itemCount: number, stackIndices: number[], stackRowOrder: number) {
   const seed = numberFor(`decoration:${rowKey}`)
   // Include both kinds of placement when several shelves contain stacks.
@@ -109,10 +114,10 @@ export function shelfBookLayout(book: Pick<Book, 'id' | 'page_count'>, index: nu
 export type ShelfPackingItem<T> = { value: T; width: number; gapBefore: number }
 export type PackedShelfRow<T> = { items: ShelfPackingItem<T>[]; hasOrnament: boolean }
 
-/** Pack the books into shelves, leaving room for a small ornament when possible. */
-export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: number, ornamentWidth: number): PackedShelfRow<T>[] {
+/** Pack the books into shelves, leaving room for each row's ornament when possible. */
+export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: number, ornamentWidth: number | ((rowIndex: number) => number)): PackedShelfRow<T>[] {
   const rows: PackedShelfRow<T>[] = []
-  const normalWidth = Math.max(1, availableWidth - ornamentWidth)
+  const normalWidth = (rowIndex: number) => Math.max(1, availableWidth - (typeof ornamentWidth === 'function' ? ornamentWidth(rowIndex) : ornamentWidth))
   let row: ShelfPackingItem<T>[] = []
   let used = 0
 
@@ -123,15 +128,14 @@ export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: n
   }
 
   for (const item of items) {
-    if (item.width > normalWidth) {
-      flush()
-      rows.push({ items: [{ ...item, gapBefore: 0 }], hasOrnament: false })
-      continue
-    }
     let gap = row.length ? item.gapBefore : 0
-    if (row.length && used + gap + item.width > normalWidth) {
+    if (row.length && used + gap + item.width > normalWidth(rows.length)) {
       flush()
       gap = 0
+    }
+    if (item.width > normalWidth(rows.length)) {
+      rows.push({ items: [{ ...item, gapBefore: 0 }], hasOrnament: false })
+      continue
     }
     row.push({ ...item, gapBefore: gap })
     used += gap + item.width
@@ -152,7 +156,7 @@ export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: n
       const oldLastWidth = rowWidth(last.items)
       const nextPreviousWidth = oldPreviousWidth - moved.width - moved.gapBefore
       const nextLastWidth = oldLastWidth + moved.width + joiningGap
-      if (nextLastWidth > normalWidth || Math.abs(nextPreviousWidth - nextLastWidth) >= Math.abs(oldPreviousWidth - oldLastWidth)) break
+      if (nextLastWidth > normalWidth(rows.length - 1) || Math.abs(nextPreviousWidth - nextLastWidth) >= Math.abs(oldPreviousWidth - oldLastWidth)) break
       previous.items.pop()
       last.items[0] = { ...first, gapBefore: joiningGap }
       last.items.unshift({ ...moved, gapBefore: 0 })
