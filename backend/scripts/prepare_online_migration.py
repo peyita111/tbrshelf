@@ -14,7 +14,7 @@ COLUMNS = (
     "id", "title", "authors", "format", "status", "published_date", "page_count",
     "runtime_minutes", "synopsis", "synopsis_source", "synopsis_source_url",
     "synopsis_manually_edited", "genre_tags", "genre_source", "cover_url",
-    "spine_image", "isbn", "metadata_source", "metadata_id", "lookup_status",
+    "spine_image", "spine_color", "isbn", "metadata_source", "metadata_id", "lookup_status",
     "added_at", "updated_at",
 )
 SCHEMA = """CREATE TABLE public.books (
@@ -34,6 +34,7 @@ SCHEMA = """CREATE TABLE public.books (
     genre_source TEXT NOT NULL DEFAULT 'manual',
     cover_url TEXT,
     spine_image TEXT,
+    spine_color TEXT,
     isbn TEXT,
     metadata_source TEXT,
     metadata_id TEXT,
@@ -83,9 +84,10 @@ def prepare(source=SOURCE, backups=BACKUPS):
             original.backup(snapshot)
             snapshot.row_factory = sqlite3.Row
             available = {row["name"] for row in snapshot.execute("PRAGMA table_info(books)")}
-            if not set(COLUMNS).issubset(available):
+            if not (set(COLUMNS) - {"spine_color"}).issubset(available):
                 raise ValueError("The local bookshelf schema is missing required columns.")
-            rows = snapshot.execute("SELECT " + ", ".join(COLUMNS) + " FROM books ORDER BY added_at").fetchall()
+            select_columns = [name if name in available else "NULL AS spine_color" for name in COLUMNS]
+            rows = snapshot.execute("SELECT " + ", ".join(select_columns) + " FROM books ORDER BY added_at").fetchall()
     backup.chmod(0o600)
     output.write_text(sql_for_books(rows), encoding="utf-8")
     output.chmod(0o600)

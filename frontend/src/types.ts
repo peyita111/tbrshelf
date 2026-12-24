@@ -18,6 +18,7 @@ export type Book = {
   genre_source: 'manual' | 'catalog' | 'ai'
   cover_url: string | null
   spine_image: string | null
+  spine_color: string | null
   isbn: string | null
   metadata_source: string | null
   metadata_id: string | null
@@ -28,6 +29,7 @@ export type Book = {
 
 export type CatalogMatch = {
   query_matches_title_and_author?: boolean
+  query_matches_isbn?: boolean
   provider: string
   provider_id: string | null
   title: string

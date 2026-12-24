@@ -3,7 +3,10 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { api } from './api'
 import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
+import CoverColorPicker from './CoverColorPicker'
 import { matchesShelfSearch } from './bookSearch'
+import { isbnVariants, looksLikeIsbn } from './isbn'
+import { booksForThemes, themesForBooks } from './moods'
 import { chooseRandomBook } from './recommendation'
 import { shelfWrites } from './shelfSync'
 import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
@@ -53,6 +56,9 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [recommendationId, setRecommendationId] = useState<string | null>(null)
   const [brokenRecommendationCover, setBrokenRecommendationCover] = useState<string | null>(null)
+  const [selectedThemes, setSelectedThemes] = useState<string[]>([])
+  const [showAllThemes, setShowAllThemes] = useState(false)
+  const [brokenMoodCovers, setBrokenMoodCovers] = useState<Set<string>>(() => new Set())
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -78,6 +84,7 @@ export default function App() {
   const [editRuntime, setEditRuntime] = useState('')
   const [editSynopsis, setEditSynopsis] = useState('')
   const [editGenres, setEditGenres] = useState('')
+  const [editSpineColor, setEditSpineColor] = useState<string | null>(null)
   const [editFormat, setEditFormat] = useState<BookFormat>('physical')
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
   const attemptedDescriptions = useRef(new Set<string>())
@@ -89,6 +96,7 @@ export default function App() {
   const shelfRef = useRef<HTMLElement>(null)
   const detailsRef = useRef<HTMLElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
+  const spineColorRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => { editingRef.current = editing }, [editing])
 
@@ -214,6 +222,9 @@ export default function App() {
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
   const recommendedBook = books.find((book) => book.id === recommendationId && book.status === 'to_read') ?? null
   const hasUnreadBooks = books.some((book) => book.status === 'to_read')
+  const themes = useMemo(() => themesForBooks(books), [books])
+  const moodBooks = useMemo(() => booksForThemes(books, selectedThemes), [books, selectedThemes])
+  const visibleThemes = showAllThemes ? themes : themes.filter((theme, index) => index < 18 || selectedThemes.includes(theme.key))
   const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
     ? matchingCatalogTitle(selectedBook.title, catalogTitles[selectedBook.metadata_id])
     : selectedBook?.title ?? ''
@@ -274,17 +285,21 @@ export default function App() {
     })
   }
 
-  function openRecommendation() {
-    if (!recommendedBook || editing) return
+  function openDiscoveryBook(book: Book) {
+    if (editing) return
     setShowRead(false)
     setActiveFormat('all')
     setShelfQuery('')
-    selectBook(recommendedBook, false)
+    selectBook(book, false)
     window.requestAnimationFrame(() => {
       const target = detailsRef.current ?? shelfRef.current
       target?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center', inline: 'center' })
       target?.focus({ preventScroll: true })
     })
+  }
+
+  function toggleTheme(key: string) {
+    setSelectedThemes((current) => current.includes(key) ? current.filter((item) => item !== key) : [...current, key])
   }
 
   function moveSelection(direction: number) {
@@ -338,10 +353,21 @@ export default function App() {
     event.preventDefault()
     const nextTitle = title.trim()
     if (!nextTitle || saving) return
-    const alreadySaved = books.some((book) => book.format === addFormat && book.title.trim().toLocaleLowerCase() === nextTitle.toLocaleLowerCase())
+    const requestedIsbns = isbnVariants(nextTitle)
+    if (looksLikeIsbn(nextTitle) && !requestedIsbns.length) {
+      setError('That ISBN looks invalid. Check the digits and try again.')
+      return
+    }
+    const alreadySaved = books.some((book) => book.format === addFormat && (
+      book.title.trim().toLocaleLowerCase() === nextTitle.toLocaleLowerCase() ||
+      isbnVariants(book.isbn).some((isbn) => requestedIsbns.includes(isbn))
+    ))
     setSaving(true)
     setError('')
     try {
+      if (requestedIsbns.length && !(await api.health()).features?.isbn_search) {
+        throw new Error('ISBN search is still updating. Please refresh the page and try again shortly.')
+      }
       const created = await api.addBook(nextTitle, addFormat)
       setBooks((current) => [created, ...current])
       setSelectedId(null)
@@ -351,7 +377,7 @@ export default function App() {
       setActiveFormat((current) => current === 'all' ? 'all' : addFormat)
       setEditing(false)
       setMatches([])
-      if (alreadySaved) setError('A book with this title is already in this format. Another copy was added.')
+      if (alreadySaved) setError('A book with this title or ISBN is already in this format. Another copy was added.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The book could not be added.')
     } finally {
@@ -364,7 +390,7 @@ export default function App() {
     setSearching(true)
     setError('')
     try {
-      const found = await api.catalogSearch(selectedBook.title)
+      const found = await api.catalogSearch(selectedBook.lookup_status === 'not_found' && selectedBook.isbn ? selectedBook.isbn : selectedBook.title)
       setMatches(found)
       if (!found.length) setError('No catalog matches found. You can add the details yourself.')
     } catch (reason) {
@@ -374,7 +400,7 @@ export default function App() {
     }
   }
 
-  function startEditing(book: Book) {
+  function startEditing(book: Book, focusSpine = false) {
     setEditingOriginal(book)
     setEditTitle(book.title)
     setEditAuthor(book.authors.join(', '))
@@ -383,10 +409,14 @@ export default function App() {
     setEditRuntime(book.runtime_minutes?.toString() ?? '')
     setEditSynopsis(book.synopsis ?? '')
     setEditGenres(book.genre_tags.join(', '))
+    setEditSpineColor(book.spine_color ?? null)
     setEditFormat(book.format)
     setFormError('')
     setEditing(true)
     setMatches([])
+    if (focusSpine) window.requestAnimationFrame(() => spineColorRef.current?.scrollIntoView({
+      block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    }))
   }
 
   async function saveDetails(event: FormEvent) {
@@ -412,6 +442,7 @@ export default function App() {
       updates.genre_source = 'manual'
     }
     if (editFormat !== editingOriginal.format) updates.format = editFormat
+    if (editSpineColor !== (editingOriginal.spine_color ?? null)) updates.spine_color = editSpineColor
     if (!Object.keys(updates).length) { setEditing(false); return }
     try {
       const updated = await api.updateBook(selectedBook.id, updates, editingOriginal.updated_at)
@@ -436,7 +467,7 @@ export default function App() {
         } catch { /* Save other available fields. */ }
       }
       const updated = await api.updateBook(selectedBook.id, {
-        ...(match.query_matches_title_and_author ? { title: match.title } : {}),
+        ...(match.query_matches_title_and_author || match.query_matches_isbn ? { title: match.title } : {}),
         authors: match.authors,
         published_date: match.published_date,
         page_count: match.page_count,
@@ -503,6 +534,7 @@ export default function App() {
               {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
               <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
               <label className="edit-wide">Synopsis<textarea rows={5} value={editSynopsis} onChange={(event) => setEditSynopsis(event.target.value)} /></label>
+              <div ref={spineColorRef} className="edit-wide"><CoverColorPicker book={editingOriginal ?? selectedBook} value={editSpineColor} onChange={setEditSpineColor} /></div>
             </div>
             {formError && <p className="form-error" role="alert">{formError}</p>}
             <div className="edit-actions"><button className="primary-button" type="submit">Save changes ↗</button><button type="button" className="text-button" onClick={() => setEditing(false)}>Cancel</button></div>
@@ -526,7 +558,7 @@ export default function App() {
             <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
-            {canEdit && <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>}
+            {canEdit && <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>}
           </>}
         </article>
   ) : null
@@ -555,7 +587,7 @@ export default function App() {
         <p className="hero-script">{showRead ? 'stories that stayed with you' : 'for the books you can’t wait to read'}</p>
         {canEdit && <form onSubmit={addBook} className="quick-add">
           <span aria-hidden="true" className="add-plus">+</span>
-          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title + author (optional)" aria-label="Book title and optional author to add" maxLength={300} />
+          <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title or ISBN" aria-label="Book title, author or ISBN to add" maxLength={300} />
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
@@ -568,7 +600,7 @@ export default function App() {
           {filters.map((filter) => <button key={filter.id} type="button" className={activeFormat === filter.id ? 'active' : ''} aria-pressed={activeFormat === filter.id} onClick={() => changeFilter(filter.id)}>{filter.label}</button>)}
         </div>
         <div className="shelf-tools">
-          <label className="shelf-search"><span aria-hidden="true">⌕</span><input value={shelfQuery} onChange={(event) => setShelfQuery(event.target.value)} placeholder="Search your shelf" aria-label="Search books on this shelf" /></label>
+          <label className="shelf-search"><span aria-hidden="true">⌕</span><input value={shelfQuery} onChange={(event) => setShelfQuery(event.target.value)} placeholder="Search your shelf" aria-label="Search books on this shelf by title, author or ISBN" /></label>
           <div className="shelf-tools-right">
             <label className="sort-control">Sort <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
             <div className="view-toggle" role="group" aria-label="Shelf view"><button className={viewMode === 'shelf' ? 'selected' : ''} aria-pressed={viewMode === 'shelf'} onClick={() => setViewMode('shelf')}>Shelf</button><button className={viewMode === 'list' ? 'selected' : ''} aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button></div>
@@ -606,11 +638,36 @@ export default function App() {
               <h3>{capitalizeTitleWords(recommendedBook.title)}</h3>
               <p className="recommendation-author">{recommendedBook.authors.length ? `by ${recommendedBook.authors.join(', ')}` : 'Author to be added'}</p>
               <p className="recommendation-format">{formats.find((format) => format.id === recommendedBook.format)?.label}</p>
-              <button className="recommendation-open" type="button" onClick={openRecommendation} disabled={editing}>Open on shelf ↗</button>
+              <button className="recommendation-open" type="button" onClick={() => openDiscoveryBook(recommendedBook)} disabled={editing}>Open on shelf ↗</button>
               {editing && <p className="choose-empty">Save or cancel your edits before opening this book.</p>}
             </div>
           </div>}
         </div>
+      </section>}
+      {!showRead && <section className="mood-section" aria-labelledby="mood-heading">
+        <p className="section-label">FIND A STORY FOR RIGHT NOW</p>
+        <h2 id="mood-heading">What are you in the mood for?</h2>
+        <p className="mood-note">Choose themes already on your unread shelf.</p>
+        {themes.length > 0 ? <>
+          <div className="mood-themes" role="group" aria-label="Choose one or more themes">
+            {visibleThemes.map((theme) => <button type="button" key={theme.key} className={selectedThemes.includes(theme.key) ? 'active' : ''}
+              aria-pressed={selectedThemes.includes(theme.key)} onClick={() => toggleTheme(theme.key)}>{theme.label}<span>{theme.count}</span></button>)}
+          </div>
+          <div className="mood-actions">
+            {themes.length > 18 && <button type="button" className="text-button" aria-expanded={showAllThemes} onClick={() => setShowAllThemes((current) => !current)}>{showAllThemes ? 'Show fewer themes ↑' : `Show all ${themes.length} themes ↓`}</button>}
+            {selectedThemes.length > 0 && <button type="button" className="text-button" onClick={() => setSelectedThemes([])}>Clear selection ×</button>}
+          </div>
+          <div className="mood-results" aria-live="polite">
+            {selectedThemes.length > 0 && <>
+              <p className="mood-result-count">{moodBooks.length ? `${moodBooks.length} ${moodBooks.length === 1 ? 'book' : 'books'} for this mood` : 'No unread books match every selected theme yet. Try removing one.'}</p>
+              {editing && <p className="choose-empty">Save or cancel your edits before opening a book.</p>}
+              {moodBooks.length > 0 && <div className="mood-book-grid">{moodBooks.map((book) => <button type="button" className="mood-book" key={book.id} onClick={() => openDiscoveryBook(book)} disabled={editing}>
+                <span className="mood-book-cover">{book.cover_url && !brokenMoodCovers.has(book.cover_url) ? <img src={book.cover_url} alt="" onError={() => setBrokenMoodCovers((current) => new Set(current).add(book.cover_url!))} /> : <span aria-hidden="true">✳</span>}</span>
+                <span className="mood-book-copy"><strong>{capitalizeTitleWords(book.title)}</strong><small>{book.authors.join(', ') || 'Author to be added'}</small></span>
+              </button>)}</div>}
+            </>}
+          </div>
+        </> : !loading && <p className="choose-empty">Add genres to your unread books to explore them by mood.</p>}
       </section>}
       <footer className="page-footer"><span>✳</span> a little shelf, just for you <span>✳</span></footer>
     </main>

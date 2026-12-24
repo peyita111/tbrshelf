@@ -1,9 +1,11 @@
 import json
 import os
 import unittest
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import main
@@ -101,6 +103,48 @@ class HostedAccessTests(unittest.TestCase):
             "SELECT * FROM books WHERE id = %s AND title IS NOT DISTINCT FROM %s AND isbn IS NOT DISTINCT FROM %s",
             ("1", "Title", None),
         )
+
+    def test_first_hosted_color_edit_adds_only_the_optional_column(self):
+        db = MagicMock()
+        cursor = db.execute.return_value
+        cursor.rowcount = 1
+        cursor.fetchone.side_effect = [None, {"id": "1", "authors": "[]", "genre_tags": "[]", "spine_color": "#d6a588"}]
+
+        @contextmanager
+        def connection():
+            yield db
+
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(main, "connect_db", connection):
+            result = main.update_book("1", main.BookUpdate(spine_color="#d6a588"))
+        self.assertEqual(result["spine_color"], "#d6a588")
+        queries = [call.args[0] for call in db.execute.call_args_list]
+        self.assertIn("ALTER TABLE public.books ADD COLUMN IF NOT EXISTS spine_color TEXT", queries)
+        self.assertFalse(any("DROP " in query or "DELETE " in query for query in queries))
+
+    def test_color_edit_reports_a_missing_database_permission(self):
+        class NoAlterPermission(Exception):
+            sqlstate = "42501"
+
+        db = MagicMock()
+        db.execute.return_value.fetchone.return_value = None
+
+        def execute(sql, values=()):
+            if sql.startswith("ALTER TABLE"):
+                raise NoAlterPermission()
+            return db.execute.return_value
+
+        db.execute.side_effect = execute
+
+        @contextmanager
+        def connection():
+            yield db
+
+        with patch.dict(os.environ, CONFIG, clear=True), patch.object(main, "connect_db", connection):
+            with self.assertRaises(HTTPException) as error:
+                main.update_book("1", main.BookUpdate(spine_color="#d6a588"))
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("one-time database update", error.exception.detail)
+        self.assertFalse(any(call.args[0].startswith("UPDATE") for call in db.execute.call_args_list))
 
     def test_import_quotes_text_and_locks_down_direct_table_access(self):
         row = {name: None for name in COLUMNS}

@@ -166,6 +166,7 @@ class BookUpdate(BaseModel):
     genre_source: Optional[GenreSource] = None
     cover_url: Optional[str] = None
     spine_image: Optional[str] = Field(default=None, max_length=2_000_000)
+    spine_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     status: Optional[BookStatus] = None
     format: Optional[BookFormat] = None
     isbn: Optional[str] = None
@@ -239,6 +240,7 @@ def initialize_db():
                 genre_source TEXT NOT NULL DEFAULT 'manual',
                 cover_url TEXT,
                 spine_image TEXT,
+                spine_color TEXT,
                 isbn TEXT,
                 metadata_source TEXT,
                 metadata_id TEXT,
@@ -252,6 +254,8 @@ def initialize_db():
             db.execute("ALTER TABLE books ADD COLUMN lookup_status TEXT NOT NULL DEFAULT 'idle'")
         if "spine_image" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN spine_image TEXT")
+        if "spine_color" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN spine_color TEXT")
         if "synopsis_source" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN synopsis_source TEXT")
         if "synopsis_source_url" not in columns:
@@ -271,6 +275,7 @@ def to_book(row):
     book = dict(row)
     book["authors"] = json.loads(book["authors"] or "[]")
     book["genre_tags"] = json.loads(book["genre_tags"] or "[]")
+    book.setdefault("spine_color", None)
     return book
 
 
@@ -288,7 +293,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "features": {"isbn_search": True}}
 
 
 @app.get("/api/books")
@@ -303,12 +308,14 @@ def create_book(payload: BookCreate, background_tasks: BackgroundTasks):
     title = payload.title.strip()
     if not title:
         raise HTTPException(status_code=422, detail="Enter a book title.")
+    if looks_like_isbn(title) and not normalized_isbn(title):
+        raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
     book_id = str(uuid.uuid4())
     created_at = now_iso()
     with connect_db() as db:
         db.execute(
-            "INSERT INTO books (id, title, format, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, 'pending')",
-            (book_id, title, payload.format, created_at, created_at),
+            "INSERT INTO books (id, title, format, isbn, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+            (book_id, title, payload.format, normalized_isbn(title), created_at, created_at),
         )
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
     if not hosted_mode():
@@ -398,6 +405,16 @@ def update_book(book_id: str, payload: BookUpdate):
         where += " AND updated_at = ?"
         values.append(expected_updated_at)
     with connect_db() as db:
+        if "spine_color" in updates and hosted_mode():
+            # Add the optional color only on the owner's first color edit. Existing books and permissions stay intact.
+            color_column = db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'books' AND column_name = 'spine_color'").fetchone()
+            if not color_column:
+                try:
+                    db.execute("ALTER TABLE public.books ADD COLUMN IF NOT EXISTS spine_color TEXT")
+                except Exception as error:
+                    if getattr(error, "sqlstate", None) == "42501":
+                        raise HTTPException(status_code=503, detail="Spine colors need a one-time database update. See the setup instructions in the project README.") from error
+                    raise
         cursor = db.execute("UPDATE books SET " + ", ".join(columns) + where, values)
         if cursor.rowcount == 0:
             if expected_updated_at is not None and db.execute("SELECT id FROM books WHERE id = ?", (book_id,)).fetchone():
@@ -518,8 +535,53 @@ def plain_description(value):
     return text or None
 
 
+def looks_like_isbn(value):
+    if not isinstance(value, str):
+        return False
+    value = re.sub(r"^\s*ISBN(?:-1[03])?\s*:?\s*", "", value, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[0-9Xx\s-]+", value):
+        return False
+    return len(re.sub(r"[\s-]", "", value)) in (10, 13)
+
+
+def normalized_isbn(value):
+    """Return a valid ISBN-10/13 without separators, or None for a title/invalid code."""
+    if not looks_like_isbn(value):
+        return None
+    value = re.sub(r"^\s*ISBN(?:-1[03])?\s*:?\s*", "", value, flags=re.IGNORECASE)
+    value = re.sub(r"[\s-]", "", value).upper()
+    if re.fullmatch(r"\d{9}[\dX]", value):
+        total = sum((10 - index) * (10 if char == "X" else int(char)) for index, char in enumerate(value))
+        return value if total % 11 == 0 else None
+    if re.fullmatch(r"\d{13}", value):
+        total = sum(int(char) * (1 if index % 2 == 0 else 3) for index, char in enumerate(value))
+        return value if total % 10 == 0 else None
+    return None
+
+
+def isbn_variants(value):
+    isbn = normalized_isbn(value)
+    if not isbn:
+        return set()
+    variants = {isbn}
+    if len(isbn) == 10:
+        stem = "978" + isbn[:9]
+        check = (10 - sum(int(char) * (1 if index % 2 == 0 else 3) for index, char in enumerate(stem)) % 10) % 10
+        variants.add(stem + str(check))
+    elif isbn.startswith("978"):
+        stem = isbn[3:12]
+        check = (11 - sum((10 - index) * int(char) for index, char in enumerate(stem)) % 11) % 11
+        variants.add(stem + ("X" if check == 10 else str(check)))
+    return variants
+
+
+def same_isbn(left, right):
+    return bool(isbn_variants(left) & isbn_variants(right))
+
+
 def google_books_search(query):
-    params = {"q": query, "maxResults": 8, "printType": "books"}
+    requested_isbn = normalized_isbn(query)
+    params = {"q": "isbn:" + requested_isbn if requested_isbn else query, "maxResults": 8, "printType": "books"}
     api_key = os.getenv("GOOGLE_BOOKS_API_KEY")
     if api_key:
         params["key"] = api_key
@@ -528,7 +590,8 @@ def google_books_search(query):
     for item in data.get("items", []):
         info = item.get("volumeInfo", {})
         identifiers = info.get("industryIdentifiers", [])
-        isbn = next(
+        isbn = next((entry.get("identifier") for entry in identifiers if same_isbn(requested_isbn, entry.get("identifier"))), None) if requested_isbn else None
+        isbn = isbn or next(
             (entry.get("identifier") for entry in identifiers if entry.get("type") == "ISBN_13"),
             None,
         ) or next((entry.get("identifier") for entry in identifiers), None)
@@ -551,8 +614,9 @@ def google_books_search(query):
 
 
 def open_library_search(query):
+    requested_isbn = normalized_isbn(query)
     params = {
-        "q": query,
+        "isbn" if requested_isbn else "q": requested_isbn or query,
         "limit": 8,
         "fields": "key,title,author_name,first_publish_year,cover_i,number_of_pages_median,isbn,subject",
     }
@@ -561,6 +625,7 @@ def open_library_search(query):
     for item in data.get("docs", []):
         cover_id = item.get("cover_i")
         isbn_list = item.get("isbn") or []
+        matching_isbn = next((isbn for isbn in isbn_list if same_isbn(requested_isbn, isbn)), None) if requested_isbn else None
         results.append(
             {
                 "provider": "Open Library",
@@ -572,9 +637,30 @@ def open_library_search(query):
                 "synopsis": None,
                 "categories": (item.get("subject") or [])[:8],
                 "cover_url": "https://covers.openlibrary.org/b/id/{}-L.jpg?default=false".format(cover_id) if cover_id else None,
-                "isbn": isbn_list[0] if isbn_list else None,
+                "isbn": matching_isbn or (isbn_list[0] if isbn_list else None),
             }
         )
+    if requested_isbn:
+        try:
+            edition_data = fetch_json("https://openlibrary.org/api/books?" + urlencode({"bibkeys": "ISBN:" + requested_isbn, "jscmd": "data", "format": "json"}))
+            edition = edition_data.get("ISBN:" + requested_isbn) or {}
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+            edition = {}
+        if edition:
+            work = next((item for item in results if same_isbn(requested_isbn, item.get("isbn"))), {})
+            covers = edition.get("cover") or {}
+            authors = [author.get("name") for author in edition.get("authors") or [] if isinstance(author, dict) and author.get("name")]
+            categories = [subject.get("name") for subject in edition.get("subjects") or [] if isinstance(subject, dict) and subject.get("name")]
+            return [{
+                "provider": "Open Library", "provider_id": work.get("provider_id"),
+                "title": edition.get("title") or work.get("title") or "Untitled",
+                "authors": authors or work.get("authors") or [],
+                "published_date": edition.get("publish_date") or work.get("published_date"),
+                "page_count": edition.get("number_of_pages") or work.get("page_count"),
+                "synopsis": None, "categories": (categories or work.get("categories") or [])[:8],
+                "cover_url": covers.get("large") or covers.get("medium") or covers.get("small") or work.get("cover_url"),
+                "isbn": requested_isbn,
+            }]
     return results
 
 
@@ -726,6 +812,8 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
     query = q.strip()
     if not query:
         return []
+    if looks_like_isbn(query) and not normalized_isbn(query):
+        raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
     results = []
     errors = []
     successful_providers = 0
@@ -739,8 +827,12 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
                 errors.append(str(error))
     if not successful_providers and errors:
         raise HTTPException(status_code=502, detail="Book catalogs are unavailable right now.")
+    requested_isbn = normalized_isbn(query)
+    if requested_isbn:
+        results = [item for item in results if same_isbn(requested_isbn, item.get("isbn"))]
     return [
-        {**item, "query_matches_title_and_author": bool(matching_query_authors(query, item))}
+        {**item, "query_matches_title_and_author": bool(matching_query_authors(query, item)),
+         "query_matches_isbn": bool(requested_isbn and same_isbn(requested_isbn, item.get("isbn")))}
         for item in results[:12]
     ]
 
@@ -777,6 +869,10 @@ def matching_query_authors(query, item):
 
 
 def choose_catalog_match(title, matches):
+    requested_isbn = normalized_isbn(title)
+    if requested_isbn:
+        exact_isbn = [item for item in matches if same_isbn(requested_isbn, item.get("isbn"))]
+        return max(exact_isbn, key=lambda item: sum(bool(item.get(field)) for field in ("authors", "cover_url", "synopsis", "page_count")), default=None)
     target = normalized_title(title)
     if not target:
         return None
@@ -838,11 +934,11 @@ def enrich_new_book(book_id, title):
                     metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
                     WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
                 (
-                    match.get("title") if matching_query_authors(title, match) else title,
+                    match.get("title") if normalized_isbn(title) or matching_query_authors(title, match) else title,
                     json.dumps(match.get("authors") or []), match.get("published_date"),
                     match.get("page_count"), match.get("synopsis"), match.get("synopsis_source"), match.get("synopsis_source_url"),
                     json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),
-                    match.get("isbn"), match.get("provider"), match.get("provider_id"),
+                    normalized_isbn(title) or match.get("isbn"), match.get("provider"), match.get("provider_id"),
                     status, now_iso(), book_id, title,
                 ),
             )

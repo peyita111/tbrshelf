@@ -30,6 +30,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean } }>('/api/health'),
   access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),

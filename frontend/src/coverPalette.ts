@@ -1,13 +1,10 @@
 import { api } from './api'
+import { lightenDarkCoverColor, paletteForColor } from './spineColor'
+import type { BookPalette } from './spineColor'
 
-export type BookPalette = { cover: string; ink: string; accent: string }
+export type { BookPalette } from './spineColor'
 
 const cache = new Map<string, Promise<BookPalette | null>>()
-
-function linear(channel: number) {
-  const value = channel / 255
-  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-}
 
 function paletteFromPixels(pixels: Uint8ClampedArray): BookPalette | null {
   const bins = new Map<number, { count: number; red: number; green: number; blue: number }>()
@@ -25,10 +22,8 @@ function paletteFromPixels(pixels: Uint8ClampedArray): BookPalette | null {
   const dominant = [...bins.values()].sort((a, b) => b.count - a.count)[0]
   if (!dominant) return null
   const rgb = [dominant.red, dominant.green, dominant.blue].map((value) => Math.round(value / dominant.count))
-  const luminance = .2126 * linear(rgb[0]) + .7152 * linear(rgb[1]) + .0722 * linear(rgb[2])
-  const ink = (1.05 / (luminance + .05)) > ((luminance + .05) / .05) ? '#fffaf2' : '#241f1c'
   const cover = `#${rgb.map((value) => value.toString(16).padStart(2, '0')).join('')}`
-  return { cover, ink, accent: ink }
+  return paletteForColor(lightenDarkCoverColor(cover))
 }
 
 function sampleImage(source: string): Promise<BookPalette | null> {
@@ -63,19 +58,19 @@ function sampleImage(source: string): Promise<BookPalette | null> {
   })
 }
 
+export function coverSourceForSampling(coverUrl: string, bookId: string) {
+  try {
+    const url = new URL(coverUrl, window.location.href)
+    if (url.hostname === 'books.google.com') return api.coverForColorUrl(bookId)
+    if (url.hostname === 'covers.openlibrary.org' && url.pathname.endsWith('-L.jpg')) {
+      url.pathname = url.pathname.replace(/-L\.jpg$/, '-M.jpg')
+      return url.toString()
+    }
+  } catch { /* An unsupported link will fall back to a shelf color. */ }
+  return coverUrl
+}
+
 export function paletteForCover(coverUrl: string, bookId: string): Promise<BookPalette | null> {
-  if (!cache.has(coverUrl)) {
-    let source = coverUrl
-    try {
-      const url = new URL(coverUrl, window.location.href)
-      if (url.hostname === 'books.google.com') {
-        source = api.coverForColorUrl(bookId)
-      } else if (url.hostname === 'covers.openlibrary.org' && url.pathname.endsWith('-L.jpg')) {
-        url.pathname = url.pathname.replace(/-L\.jpg$/, '-M.jpg')
-        source = url.toString()
-      }
-    } catch { /* An unsupported link will fall back to a shelf color. */ }
-    cache.set(coverUrl, sampleImage(source))
-  }
+  if (!cache.has(coverUrl)) cache.set(coverUrl, sampleImage(coverSourceForSampling(coverUrl, bookId)))
   return cache.get(coverUrl)!
 }

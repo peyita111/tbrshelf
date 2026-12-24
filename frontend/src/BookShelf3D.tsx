@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
+import { paletteForColor } from './spineColor'
 import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRows, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
@@ -23,14 +24,14 @@ function useBookPalette(book: Book) {
   useEffect(() => {
     let current = true
     setCoverPalette(null)
-    if (book.cover_url) {
+    if (book.cover_url && !book.spine_color) {
       void paletteForCover(book.cover_url, book.id).then((result) => {
         if (current) setCoverPalette(result)
       })
     }
     return () => { current = false }
-  }, [book.cover_url, book.id])
-  return coverPalette ?? palettes[numberFor(book.id) % palettes.length]
+  }, [book.cover_url, book.id, book.spine_color])
+  return paletteForColor(book.spine_color) ?? coverPalette ?? palettes[numberFor(book.id) % palettes.length]
 }
 
 function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
@@ -77,7 +78,7 @@ function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion,
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [book.id, book.title, book.spine_image, brokenSpine, height, onTitleWidth])
+  }, [book.id, book.title, book.spine_image, book.spine_color, brokenSpine, height, onTitleWidth])
 
   useEffect(() => setBrokenSpine(false), [book.spine_image])
   useEffect(() => setBrokenCover(false), [book.cover_url])
@@ -135,7 +136,7 @@ function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion,
       data-book-id={book.id}
     >
       <span className="spine-face" aria-hidden="true">
-        {book.spine_image && !brokenSpine ? (
+        {book.spine_image && !book.spine_color && !brokenSpine ? (
           <img src={book.spine_image} alt="" onError={() => setBrokenSpine(true)} />
         ) : (
           <>

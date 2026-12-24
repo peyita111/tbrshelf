@@ -7,11 +7,12 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - The PRD is in [`PRD.md`](PRD.md).
 - The frontend and API scaffold live in `frontend/` and `backend/`.
 - The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
-- Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Include an author's first or last name with the title (for example, `Sido Colette`) to help find it. When matched, only the book title is saved; otherwise the original input remains for editing or choosing a match. Shelf search also accepts title and author together.
+- Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Enter a title and optional author (for example, `Sido Colette`), or a valid ISBN-10/ISBN-13. ISBN lookups match the identifier and use edition details when available. Shelf search accepts title, author, or ISBN.
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
+- **What are you in the mood for?** uses the genres already saved on unread books. Choose one or more themes to see books with all of them; the app does not invent theme labels.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
-- Default spines use the book title and author, vary their thickness with the page count, and draw their color from the cover when it can be read. Long titles receive extra space; books without a page count use a medium thickness.
+- Default spines use the book title and author, vary their thickness with the page count, and draw their color from the cover when it can be read. Very dark automatic colors are gently lightened. In **Spine color**, the owner can pick a point on a cover or use a color picker, save the choice, or return to the automatic color. Long titles receive extra space; books without a page count use a medium thickness.
 - The project is developed locally, with GitHub as its code repository.
 
 ## Run locally
@@ -54,4 +55,10 @@ The root `vercel.json` describes the Vite and FastAPI services. The hosted app u
    - `SHELF_OWNER_USER_ID`: the owner Auth user's UUID, not the Supabase dashboard account ID.
 4. Deploy only after these settings and the import are in place. Verify anonymous users can browse but cannot add, edit, delete, fill descriptions, or trigger genre suggestions, and verify the owner can sign in and edit.
 
-The original SQLite import was a one-time snapshot. Configure the local frontend to use the hosted API as described above to work with the live online collection.
+The original SQLite import was a one-time snapshot. Configure the local frontend to use the hosted API as described above to work with the live online collection. For existing hosted databases, the first owner-authorized spine-color edit adds a nullable `spine_color` column if needed; no existing book fields are changed by that migration. The database role must be allowed to alter the `books` table.
+
+If the first color save reports that it needs a database update, run this once in the Supabase SQL Editor for this project, then retry the save:
+
+```sql
+ALTER TABLE public.books ADD COLUMN IF NOT EXISTS spine_color TEXT;
+```

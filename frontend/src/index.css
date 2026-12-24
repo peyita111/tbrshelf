@@ -148,9 +148,11 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-inline-details .synopsis-block { margin-top: 18px; }
 .shelf-inline-details .synopsis { font-size: 15px; line-height: 1.5; }
 .shelf-inline-details .edit-form { padding-top: 12px; }
+.shelf-inline-details .edit-heading { flex-wrap: wrap; gap: 6px; }
+.shelf-inline-details .edit-heading > div { min-width: 0; flex: 1 1 100%; }
 .shelf-inline-details .edit-heading .detail-script { margin-bottom: 17px; }
-.shelf-inline-details .edit-heading h2 { font-size: 30px; line-height: 1.4; }
-.shelf-inline-details .close-edit { min-width: 70px; text-align: right; }
+.shelf-inline-details .edit-heading h2 { font-size: 30px; line-height: 1.4; overflow-wrap: anywhere; }
+.shelf-inline-details .close-edit { min-width: 0; text-align: left; }
 .shelf-inline-details .edit-grid { grid-template-columns: 1fr; }
 .shelf-inline-details .edit-wide { grid-column: auto; }
 .shelf-inline-details .more-actions > div { position: static; margin-top: 8px; }
@@ -217,6 +219,19 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .edit-grid input:not([type='file']), .edit-grid textarea, .edit-grid select { width: 100%; border: 1px solid #d4c9bc; border-radius: 0; background: #fcfaf6; color: var(--ink); padding: 10px 11px; font-size: 16px; }
 .edit-grid textarea { resize: vertical; }
 .edit-wide { grid-column: 1 / -1; }
+.spine-color-picker { width: 100%; min-width: 0; border: 0; border-top: 1px solid var(--line); margin: 4px 0 0; padding: 14px 0 0; }
+.spine-color-picker legend { color: #827469; padding: 0 8px 0 0; font-size: 13px; }
+.spine-color-picker > p { margin: 0 0 12px; color: #8d7e70; font-size: 13px; }
+.cover-color-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+.cover-color-layout > div:first-child { min-width: 0; max-width: 100%; }
+.cover-color-target { position: relative; display: block; width: 128px; max-width: 100%; border: 1px solid #d4c9bc; background: #eee5dc; padding: 0; cursor: crosshair; }
+.cover-color-target canvas { display: block; width: 100%; height: auto; }
+.cover-color-marker { position: absolute; width: 14px; height: 14px; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 0 1px #40342e; transform: translate(-50%, -50%); pointer-events: none; }
+.cover-color-layout small { display: block; margin-top: 5px; color: #9a8c7e; font-size: 12px; }
+.cover-color-controls { display: grid; flex: 1 1 100px; justify-items: start; gap: 5px; min-width: 0; }
+.edit-grid .cover-color-controls label { display: flex; align-items: center; gap: 10px; }
+.edit-grid .cover-color-controls input[type='color'] { width: 43px; height: 36px; border: 1px solid #d4c9bc; padding: 2px; cursor: pointer; }
+.cover-color-controls .text-button { text-align: left; }
 .form-error { color: #9c5146; font-size: 14px; }
 .choose-section { max-width: 760px; margin: 70px auto 0; border-top: 1px solid var(--line); padding: 46px 0 15px; text-align: center; }
 .choose-section h2 { margin: 0; padding: .4em 0 .8em; font-size: clamp(30px, 4vw, 42px); line-height: 1.4; }
@@ -234,6 +249,26 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .recommendation-author, .recommendation-format { margin: 4px 0 0; color: #806e60; font-size: 14px; }
 .recommendation-format { color: #a19385; font-size: 12px; }
 .recommendation-open { border: 0; border-bottom: 1px solid #ac887a; background: transparent; color: var(--wine); margin-top: 10px; padding: 3px 0; font-size: 14px; }
+.mood-section { max-width: 760px; margin: 65px auto 0; border-top: 1px solid var(--line); padding: 46px 0 15px; text-align: center; }
+.mood-section h2 { margin: 0; padding: .45em 0 .7em; font-size: clamp(25px, 3vw, 36px); line-height: 1.6; }
+.mood-note, .mood-result-count { color: #8d7e70; font-size: 15px; }
+.mood-note { margin: 0 0 22px; }
+.mood-themes { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; }
+.mood-themes button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #d4c9bc; border-radius: 999px; background: #fbfaf7; color: #6b4b43; padding: 8px 13px; font-size: 14px; line-height: 1.2; }
+.mood-themes button:hover { border-color: #a87572; }
+.mood-themes button.active { border-color: var(--wine); background: var(--wine); color: #fffaf3; }
+.mood-themes button span { color: #a89786; font-size: 11px; }
+.mood-themes button.active span { color: #ead1c7; }
+.mood-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; margin-top: 10px; }
+.mood-result-count { margin: 15px 0; }
+.mood-book-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; text-align: left; }
+.mood-book { display: flex; min-width: 0; align-items: center; gap: 10px; border: 1px solid var(--line); background: #fbfaf7; padding: 9px; color: var(--ink); text-align: left; }
+.mood-book:hover:not(:disabled) { border-color: #a87572; }
+.mood-book-cover { display: flex; width: 50px; height: 72px; flex: 0 0 auto; align-items: center; justify-content: center; background: #e8ddd0; color: var(--wine); }
+.mood-book-cover img { width: 100%; height: 100%; object-fit: cover; }
+.mood-book-copy { display: grid; min-width: 0; gap: 5px; }
+.mood-book-copy strong { overflow-wrap: anywhere; font-family: "Wisteria Tale", Georgia, serif; font-size: 19px; font-weight: 400; line-height: 1.3; }
+.mood-book-copy small { overflow-wrap: anywhere; color: #8d7e70; font-size: 12px; }
 .page-footer { display: flex; justify-content: center; gap: 12px; padding: 35px 0; color: #9f8d7d; font-family: "Wisteria Tale", Georgia, serif; font-size: 20px; }
 .page-footer span { color: #b47b60; font-family: Georgia, serif; font-size: 12px; }
 
@@ -277,6 +312,18 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .book-list-row small:last-child { grid-column: 2; grid-row: 1 / span 2; }
   .choose-section { margin-top: 48px; padding-top: 38px; }
   .recommendation-card { gap: 15px; padding: 12px; }
+  .mood-section { margin-top: 48px; padding-top: 38px; }
+  .mood-book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mood-book { gap: 7px; padding: 7px; }
+  .mood-book-cover { width: 42px; height: 62px; }
+  .mood-book-copy strong { font-size: 17px; }
+}
+
+@media (max-width: 380px) {
+  .quick-add .add-plus { padding: 0 8px; }
+  .quick-add input { font-size: 13px; }
+  .quick-add select { width: 82px; padding-right: 24px; background-position: right 8px center; font-size: 12px; }
+  .quick-add button { padding: 0 8px; font-size: 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

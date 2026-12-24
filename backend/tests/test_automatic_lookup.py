@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
 from fastapi import BackgroundTasks, HTTPException
+from pydantic import ValidationError
 
 import main
 
@@ -72,6 +73,57 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["synopsis"], "A catalog synopsis.")
         self.assertEqual(saved["cover_url"], MATCH["cover_url"])
         self.assertEqual(saved["genre_tags"], ["Mystery", "Fiction", "Suspense"])
+
+    def test_isbn_add_uses_the_exact_edition_and_saves_its_title(self):
+        book, tasks = self.add_book("978-0-06-112008-4")
+        self.assertEqual(book["isbn"], "9780061120084")
+        wrong = {**MATCH, "title": "A different book", "isbn": "9780140328721", "synopsis": "Wrong."}
+        correct = {**MATCH, "title": "The Right Book", "isbn": "0061120081", "synopsis": "Right."}
+        with patch.object(main, "search_catalog", return_value=[wrong, correct]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["title"], "The Right Book")
+        self.assertEqual(saved["isbn"], "9780061120084")
+        self.assertEqual(saved["synopsis"], "Right.")
+        self.assertEqual(saved["lookup_status"], "found")
+
+    def test_isbn_search_requires_a_matching_valid_identifier(self):
+        self.assertEqual(main.normalized_isbn("ISBN 978-0-06-112008-4"), "9780061120084")
+        self.assertTrue(main.same_isbn("0061120081", "9780061120084"))
+        self.assertIsNone(main.normalized_isbn("9780061120085"))
+        self.assertIsNone(main.normalized_isbn("1984"))
+        wrong = {**MATCH, "isbn": "9780140328721"}
+        self.assertIsNone(main.choose_catalog_match("9780061120084", [wrong]))
+        with patch.object(main, "google_books_search", return_value=[wrong]), patch.object(
+            main, "open_library_search", return_value=[{**MATCH, "isbn": "0061120081"}]
+        ):
+            results = main.search_catalog("978-0-06-112008-4")
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["query_matches_isbn"])
+        with self.assertRaises(HTTPException) as error:
+            self.add_book("9780061120085")
+        self.assertEqual(error.exception.status_code, 422)
+
+    def test_open_library_isbn_uses_the_edition_cover_and_page_count(self):
+        work = {"docs": [{"key": "/works/OL123W", "title": "Work title", "isbn": ["9780061120084"], "number_of_pages_median": 200}]}
+        edition = {"ISBN:9780061120084": {"title": "Edition title", "authors": [{"name": "A Writer"}], "number_of_pages": 321,
+                   "publish_date": "2006", "cover": {"large": "https://covers.openlibrary.org/b/id/1-L.jpg"}}}
+        with patch.object(main, "fetch_json", side_effect=[work, edition]):
+            result = main.open_library_search("9780061120084")[0]
+        self.assertEqual((result["title"], result["page_count"], result["published_date"]), ("Edition title", 321, "2006"))
+        self.assertEqual(result["provider_id"], "/works/OL123W")
+
+    def test_spine_color_saves_resets_and_does_not_interrupt_lookup(self):
+        book, tasks = self.add_book()
+        updated = main.update_book(book["id"], main.BookUpdate(spine_color="#d6a588"))
+        self.assertEqual(updated["spine_color"], "#d6a588")
+        self.assertEqual(updated["lookup_status"], "pending")
+        with patch.object(main, "search_catalog", return_value=[{**MATCH, "synopsis": "A synopsis."}]):
+            asyncio.run(tasks())
+        self.assertEqual(main.get_book(book["id"])["spine_color"], "#d6a588")
+        self.assertIsNone(main.update_book(book["id"], main.BookUpdate(spine_color=None))["spine_color"])
+        with self.assertRaises(ValidationError):
+            main.BookUpdate(spine_color="red; unsafe")
 
     def test_title_and_author_are_used_to_find_a_book_without_saving_the_keyword(self):
         book, tasks = self.add_book("Sido Colette")
