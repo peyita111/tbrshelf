@@ -355,6 +355,7 @@ export default function App() {
   function handleShelfKey(event: KeyboardEvent<HTMLElement>) {
     if (event.target instanceof Element && event.target.closest('.book-details')) return
     if (event.key === 'Escape' && selectedBook) { event.preventDefault(); closeBook(); return }
+    if (event.target instanceof Element && event.target.classList.contains('shelf-row-viewport')) return
     if (event.key === 'ArrowRight') { event.preventDefault(); moveSelection(1) }
     if (event.key === 'ArrowLeft') { event.preventDefault(); moveSelection(-1) }
   }
@@ -658,7 +659,6 @@ export default function App() {
                 }}>{selectedBook.cover_url ? 'Change cover' : 'Add a cover'}</button>
                 <button onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button>
                 <button onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button>
-                <button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button>
                 <button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button>
                 <button className="delete-button" onClick={() => void removeBook()}>Remove book</button>
               </div></details>

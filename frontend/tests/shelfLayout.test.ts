@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -252,16 +252,16 @@ test('wide ornaments get enough room without losing books or causing overflow', 
   })
 })
 
-test('an open book gets room for its cover and details without forcing horizontal scrolling', () => {
-  const items = [
-    { value: 'spine', width: 55, gapBefore: 0 },
-    { value: 'open', width: 320, gapBefore: 9 },
-    { value: 'next', width: 55, gapBefore: 9 },
-  ]
-  const rows = packShelfRows(items, 340, 58)
-  assert.deepEqual(rows.map((row) => row.items.map((item) => item.value)), [['spine'], ['open'], ['next']])
-  assert.equal(rows[1].hasOrnament, false)
-  assert.equal(rows[1].items[0].gapBefore, 0)
+test('opening a stacked book keeps each book on its original shelf', () => {
+  const groups = [['a'], ['b', 'c'], ['d'], ['e', 'f'], ['g']].map((ids) => ids.map((id) => ({ id })))
+  const rows = packShelfRows(groups.map((value) => ({ value, width: value.length > 1 ? 150 : 55, gapBefore: 8 })), 310, 0)
+  const rowGroups = rows.map((row) => row.items.map((item) => item.value))
+  const originalBooks = rowGroups.map((row) => row.flat().map((book) => book.id))
+  const expanded = rowGroups.map((row) => expandShelfGroups(row, new Set(['b'])))
+  assert.deepEqual(expanded.map((row) => row.flatMap((group) => group.books.map((book) => book.id))), originalBooks)
+  const changedRow = expanded.find((row) => row.some((group) => group.books.some((book) => book.id === 'b')))!
+  assert.deepEqual(changedRow.filter((group) => group.books.some((book) => ['b', 'c'].includes(book.id))).map((group) => group.books.map((book) => book.id)), [['b'], ['c']])
+  assert.deepEqual(rowGroups.map((row) => expandShelfGroups(row, new Set()).map((group) => group.books)), rowGroups)
 })
 
 test('the last shelves share books more evenly when space allows', () => {

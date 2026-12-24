@@ -35,6 +35,13 @@ export function groupBooksForShelf<T extends { id: string }>(books: T[]): T[][] 
   return groups
 }
 
+/** Open stacked books within their existing row, retaining their original order. */
+export function expandShelfGroups<T extends { id: string }>(groups: T[][], openIds: ReadonlySet<string>) {
+  return groups.flatMap((books, baseIndex) => books.length > 1 && books.some((book) => openIds.has(book.id))
+    ? books.map((book) => ({ books: [book], baseIndex }))
+    : [{ books, baseIndex }])
+}
+
 /** Shuffle decorations once for a collection, rather than on every render. */
 export function shuffledForShelf<T>(values: readonly T[], key: string): T[] {
   const result = [...values]
