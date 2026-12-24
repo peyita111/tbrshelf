@@ -176,7 +176,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-inline-details .close-edit { min-width: 0; text-align: left; }
 .shelf-inline-details .edit-grid { grid-template-columns: 1fr; }
 .shelf-inline-details .edit-wide { grid-column: auto; }
-.shelf-inline-details .more-actions > div { position: static; margin-top: 8px; }
 .book-details-top { display: flex; justify-content: flex-end; }
 .shelf-inline-details .book-details-top { position: sticky; top: 0; z-index: 2; background: var(--paper); }
 .book-details-top button { border: 0; background: transparent; color: #8f8071; padding: 3px 0; font-size: 13px; }
@@ -254,6 +253,8 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .more-actions summary::-webkit-details-marker { display: none; }
 .more-actions > div { position: absolute; right: 0; bottom: calc(100% + 10px); z-index: 4; display: grid; min-width: 170px; border: 1px solid var(--line); background: #fffdf9; padding: 7px; box-shadow: 0 8px 25px #3a2a1b18; }
 .more-actions button { border: 0; background: transparent; padding: 8px; color: #65574c; text-align: left; white-space: nowrap; }
+.shelf-inline-details .more-actions > div { width: min(170px, calc(var(--details-width, 170px) - 20px)); min-width: 0; }
+.shelf-inline-details .more-actions button { white-space: normal; }
 .more-actions .delete-button { color: #9c5146; }
 .match-list { display: grid; gap: 7px; max-width: 650px; margin-top: 22px; }
 .match-row { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; align-items: center; border: 1px solid var(--line); background: #fbf9f5; padding: 8px; color: var(--ink); text-align: left; }

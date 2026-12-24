@@ -639,7 +639,17 @@ export default function App() {
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
             {coverSourceLink && <p className="source-note cover-source">Cover from <a href={coverSourceLink} target="_blank" rel="noreferrer">Google Books ↗</a><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
-            {canEdit && <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details</button><button className="text-button" onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>}
+            {canEdit && <div className="detail-actions">
+              <button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details</button>
+              <button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button>
+              <button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button>
+              <details className="more-actions"><summary>More</summary><div>
+                <button onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button>
+                <button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button>
+                <button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button>
+                <button className="delete-button" onClick={() => void removeBook()}>Remove book</button>
+              </div></details>
+            </div>}
           </>}
         </article>
   ) : null

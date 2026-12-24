@@ -185,7 +185,7 @@ function InlineDetails({ children, width }: { children: ReactNode; width: number
     }
   }, [children])
 
-  return <div ref={containerRef} className="shelf-inline-details" style={{ width }}>{children}<p className="details-scroll-hint" aria-hidden="true">{hasMore ? 'Scroll for full details ↓' : '\u00a0'}</p></div>
+  return <div ref={containerRef} className="shelf-inline-details" style={{ width, '--details-width': `${width}px` } as CSSProperties}>{children}<p className="details-scroll-hint" aria-hidden="true">{hasMore ? 'Scroll for full details ↓' : '\u00a0'}</p></div>
 }
 
 function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: Book; compact: boolean; width: number; thickness: number; onSelect: () => void }) {
