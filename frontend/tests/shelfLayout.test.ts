@@ -66,18 +66,18 @@ test('candles and the dog stay on the shelf while other trinkets can sit on book
 
 test('trinkets need enough books and only use available shelf or stack space', () => {
   const options = [
-    { name: 'candle-arch', width: 120, canStack: false },
-    { name: 'plant-spotted', width: 150, canStack: true },
-    { name: 'star', width: 70, canStack: true },
-    { name: 'greyhound', width: 160, canStack: false },
+    { name: 'candle-arch', width: 120, canStack: false, canGoInFront: false },
+    { name: 'plant-spotted', width: 150, canStack: true, canGoInFront: false },
+    { name: 'star', width: 70, canStack: true, canGoInFront: true },
+    { name: 'greyhound', width: 160, canStack: false, canGoInFront: false },
   ]
-  assert.deepEqual(planShelfDecorations([{ bookCount: 3, usedWidth: 100, stackIndices: [0] }], 400, options, 'few'), [null])
+  assert.deepEqual(planShelfDecorations([{ bookCount: 3, usedWidth: 100, stackIndices: [0], frontBookIndices: [1] }], 400, options, 'few'), [null])
   const rows = [
-    { bookCount: 2, usedWidth: 100, stackIndices: [0] },
-    { bookCount: 4, usedWidth: 390, stackIndices: [1] },
-    { bookCount: 5, usedWidth: 200, stackIndices: [] },
-    { bookCount: 3, usedWidth: 400, stackIndices: [] },
-    { bookCount: 4, usedWidth: 180, stackIndices: [0] },
+    { bookCount: 2, usedWidth: 100, stackIndices: [0], frontBookIndices: [] },
+    { bookCount: 4, usedWidth: 390, stackIndices: [1], frontBookIndices: [] },
+    { bookCount: 5, usedWidth: 200, stackIndices: [], frontBookIndices: [] },
+    { bookCount: 3, usedWidth: 400, stackIndices: [], frontBookIndices: [] },
+    { bookCount: 4, usedWidth: 180, stackIndices: [0], frontBookIndices: [] },
   ]
   const plans = planShelfDecorations(rows, 400, options, 'my shelf')
   assert.deepEqual(planShelfDecorations(rows, 400, options, 'my shelf'), plans)
@@ -100,6 +100,35 @@ test('trinkets need enough books and only use available shelf or stack space', (
   const appeared = new Set(variations.flat().flatMap((plan) => plan ? [plan.name] : []))
   assert.ok(appeared.has('candle-arch'))
   assert.ok(appeared.has('plant-spotted'))
+})
+
+test('only small trinkets can use eligible books as foreground, even on a full shelf', () => {
+  const options = [
+    { name: 'apple', width: 75, canStack: true, canGoInFront: true },
+    { name: 'star', width: 75, canStack: true, canGoInFront: true },
+    { name: 'candle', width: 115, canStack: false, canGoInFront: false },
+    { name: 'orchid', width: 190, canStack: true, canGoInFront: false },
+  ]
+  const rows = [
+    { bookCount: 4, usedWidth: 400, stackIndices: [], frontBookIndices: [0, 2] },
+    { bookCount: 4, usedWidth: 400, stackIndices: [], frontBookIndices: [] },
+    { bookCount: 4, usedWidth: 400, stackIndices: [1], frontBookIndices: [0, 3] },
+  ]
+  const variations = Array.from({ length: 80 }, (_, index) => planShelfDecorations(rows, 400, options, `foreground-${index}`))
+  const foreground = variations.flat().flatMap((plan) => plan && plan.frontBookIndex !== null ? [plan] : [])
+  assert.ok(foreground.length > 0)
+  assert.ok(new Set(foreground.map((plan) => plan.frontBookIndex)).size > 1)
+  assert.ok(new Set(foreground.map((plan) => plan.name)).size > 1)
+  for (const plans of variations) {
+    assert.equal(plans[1], null)
+    assert.ok(plans.some((plan) => plan && plan.frontBookIndex !== null))
+    plans.forEach((plan, index) => {
+      if (!plan || plan.frontBookIndex === null) return
+      assert.equal(plan.stackIndex, null)
+      assert.ok(options.find((option) => option.name === plan.name)?.canGoInFront)
+      assert.ok(rows[index].frontBookIndices.includes(plan.frontBookIndex))
+    })
+  }
 })
 
 test('page count makes both upright and horizontal books visibly thicker', () => {

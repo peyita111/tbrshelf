@@ -52,9 +52,9 @@ export function ornamentsCanGoOnStack(ornaments: readonly string[]) {
   return ornaments.every((ornament) => ornament !== 'greyhound' && !ornament.startsWith('candle'))
 }
 
-export type ShelfDecorationRow = { bookCount: number; usedWidth: number; stackIndices: number[] }
-export type ShelfDecorationOption = { name: string; width: number; canStack: boolean }
-export type ShelfDecorationPlan = { name: string; width: number; stackIndex: number | null } | null
+export type ShelfDecorationRow = { bookCount: number; usedWidth: number; stackIndices: number[]; frontBookIndices: number[] }
+export type ShelfDecorationOption = { name: string; width: number; canStack: boolean; canGoInFront: boolean }
+export type ShelfDecorationPlan = { name: string; width: number; stackIndex: number | null; frontBookIndex: number | null } | null
 
 /** Pick a changing selection without adding shelves or crowding out books. */
 export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth: number, options: ShelfDecorationOption[], seed: string): ShelfDecorationPlan[] {
@@ -65,18 +65,25 @@ export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth:
 
   const budget = Math.min(Math.floor(totalBooks / 4), Math.ceil(eligible.length * .65), options.length > 1 ? options.length - 1 : options.length)
   const usedNames = new Set<string>()
-  for (const rowIndex of shuffledForShelf(eligible, `${seed}:rows`)) {
+  const shuffledRows = shuffledForShelf(eligible, `${seed}:rows`)
+  const foregroundRow = options.some((option) => option.canGoInFront)
+    ? shuffledRows.find((index) => rows[index].frontBookIndices.length > 0) : undefined
+  const orderedRows = foregroundRow === undefined ? shuffledRows : [foregroundRow, ...shuffledRows.filter((index) => index !== foregroundRow)]
+  for (const rowIndex of orderedRows) {
     if (usedNames.size >= budget) break
     const row = rows[rowIndex]
-    const choices = shuffledForShelf(options, `${seed}:row:${rowIndex}`)
+    const choices = shuffledForShelf(rowIndex === foregroundRow ? options.filter((option) => option.canGoInFront) : options, `${seed}:row:${rowIndex}`)
     for (const option of choices) {
       if (usedNames.has(option.name)) continue
       const canStand = row.usedWidth + option.width <= availableWidth
       const canStack = option.canStack && row.stackIndices.length > 0
-      if (!canStand && !canStack) continue
-      const useStack = canStack && (!canStand || numberFor(`${seed}:stack:${rowIndex}:${option.name}`) % 2 === 0)
+      const canGoInFront = option.canGoInFront && row.frontBookIndices.length > 0
+      if (!canStand && !canStack && !canGoInFront) continue
+      const useFront = canGoInFront && (rowIndex === foregroundRow || (!canStand && !canStack) || numberFor(`${seed}:front:${rowIndex}:${option.name}`) % 3 !== 0)
+      const useStack = !useFront && canStack && (!canStand || numberFor(`${seed}:stack:${rowIndex}:${option.name}`) % 2 === 0)
       const stackIndex = useStack ? row.stackIndices[numberFor(`${seed}:stack-index:${rowIndex}`) % row.stackIndices.length] : null
-      plans[rowIndex] = { name: option.name, width: option.width, stackIndex }
+      const frontBookIndex = useFront ? row.frontBookIndices[numberFor(`${seed}:front-index:${rowIndex}`) % row.frontBookIndices.length] : null
+      plans[rowIndex] = { name: option.name, width: option.width, stackIndex, frontBookIndex }
       usedNames.add(option.name)
       break
     }
