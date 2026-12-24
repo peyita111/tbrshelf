@@ -11,7 +11,7 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
-- Default spines use the book title and author and draw their color from the cover when it can be read. Books without a readable cover use a shelf color.
+- Default spines use the book title and author, vary their thickness with the page count, and draw their color from the cover when it can be read. Long titles receive extra space; books without a page count use a medium thickness.
 - The project is developed locally, with GitHub as its code repository.
 
 ## Run locally

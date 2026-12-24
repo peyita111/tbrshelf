@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, packShelfRows, spacingBetween } from '../src/shelfLayout.ts'
+import { coverAngleFor, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, packShelfRows, spacingBetween, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -29,6 +29,30 @@ function overlaps(a: ReturnType<typeof corners>, b: ReturnType<typeof corners>) 
 function layout(spineWidth: number, height: number, lean: number): ShelfBookLayout {
   return { spineWidth, height, lean, coverWidth: Math.round(height * .67) }
 }
+
+test('page count makes both upright and horizontal books visibly thicker', () => {
+  for (const compact of [true, false]) {
+    const thin = spineWidthForPages(100, compact)
+    const thick = spineWidthForPages(800, compact)
+    assert.ok(thick >= thin * 2)
+    assert.ok(horizontalBookHeight(800, compact) > horizontalBookHeight(100, compact))
+    assert.ok(horizontalBookHeight(100, compact) >= 24)
+    assert.equal(spineWidthForPages(null, compact), spineWidthForPages(300, compact))
+    assert.equal(spineWidthForPages(0, compact), spineWidthForPages(300, compact))
+  }
+})
+
+test('long titles get room while page count remains the main thickness signal', () => {
+  for (const compact of [true, false]) {
+    const thin = spineWidthForPages(100, compact)
+    const thick = spineWidthForPages(800, compact)
+    assert.ok(spineWidthForTitle(thin, 200, 160, compact) > thin)
+    assert.ok(spineWidthForTitle(thin, 200, 160, compact) < thick)
+    assert.ok(spineTitleSize('A very long title that needs extra room on the spine', compact) < spineTitleSize('A short title', compact))
+    assert.ok(horizontalStackWidth(['A very long title that needs extra room on the spine'], compact) > horizontalStackWidth(['Short'], compact))
+    assert.ok(horizontalTitleSize('A very long title that needs extra room on the spine', 100, compact) < horizontalTitleSize('Short', 100, compact))
+  }
+})
 
 test('upright and parallel books stay close together', () => {
   assert.equal(spacingBetween(layout(60, 300, 0), layout(60, 300, 0), 'closed', 'closed'), 1)

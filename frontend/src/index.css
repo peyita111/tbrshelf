@@ -111,7 +111,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .spine-face::before { position: absolute; inset: 4px; border: 1px solid var(--book-accent); content: ''; opacity: .45; pointer-events: none; }
 .spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spine-ornament { position: relative; z-index: 1; color: var(--book-accent); font-family: Georgia, serif; font-size: 16px; line-height: 1; }
-.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; overflow-wrap: anywhere; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: 17px; line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
+.spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: hidden; overflow-wrap: anywhere; color: var(--book-ink); font-family: "Jessie Buckley", Georgia, serif; font-size: var(--spine-title-size, 17px); line-height: 1.04; text-align: center; text-overflow: ellipsis; text-transform: uppercase; writing-mode: vertical-rl; }
 .spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
@@ -121,10 +121,10 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .cover-fallback strong { font-size: 24px; line-height: 1.08; }
 .cover-fallback small { font-size: 12px; }
 .shelf-stack { display: flex; flex: 0 0 auto; flex-direction: column; align-items: stretch; gap: 2px; }
-.stack-book { position: relative; display: flex; width: 100%; height: 30px; align-items: center; gap: 7px; overflow: hidden; border: 1px solid #00000020; border-radius: 2px 4px 4px 2px; background-color: var(--book-color); background-image: repeating-linear-gradient(175deg, #ffffff0c 0 1px, transparent 1px 6px); color: var(--book-ink); padding: 2px 12px 2px 9px; text-align: left; box-shadow: 2px 3px 4px #33241b17; }
+.stack-book { position: relative; display: flex; width: 100%; height: var(--stack-thickness, 30px); align-items: center; gap: 7px; overflow: hidden; border: 1px solid #00000020; border-radius: 2px 4px 4px 2px; background-color: var(--book-color); background-image: repeating-linear-gradient(175deg, #ffffff0c 0 1px, transparent 1px 6px); color: var(--book-ink); padding: 2px 12px 2px 9px; text-align: left; box-shadow: 2px 3px 4px #33241b17; }
 .stack-book::after { position: absolute; top: 3px; right: 3px; bottom: 3px; width: 5px; border-left: 1px solid var(--book-accent); background: #f3e8d2a8; content: ''; }
 .stack-book > span:first-child { color: var(--book-accent); font-family: Georgia, serif; font-size: 11px; }
-.stack-book-title { min-width: 0; overflow: hidden; font-family: "Jessie Buckley", Georgia, serif; font-size: 11px; line-height: 1; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.stack-book-title { display: -webkit-box; min-width: 0; max-height: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-family: "Jessie Buckley", Georgia, serif; font-size: var(--stack-title-size, 11px); line-height: 1; text-overflow: ellipsis; text-transform: uppercase; }
 .shelf-ornament { display: flex; height: 135px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; margin-left: auto; pointer-events: none; }
 .shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 108px; filter: drop-shadow(0 0 1px #77695b80); }
@@ -248,7 +248,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-tools-right { gap: 12px; margin-left: auto; }
   .shelf-stage { min-height: 250px; }
   .shelf-row { min-height: 240px; padding: 16px 14px 10px; }
-  .spine-title { font-size: 14px; }
   .spine-author { font-size: 9px; }
   .shelf-inline-details { height: 290px; }
   .shelf-ornament { height: 105px; }

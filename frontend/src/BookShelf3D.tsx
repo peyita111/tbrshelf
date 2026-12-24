@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
-import { coverAngleFor, numberFor, packShelfRows, shelfBookLayout, spacingBetween } from './shelfLayout'
+import { coverAngleFor, horizontalBookHeight, horizontalStackWidth, horizontalTitleSize, numberFor, packShelfRows, shelfBookLayout, spacingBetween, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
@@ -33,9 +33,10 @@ function useBookPalette(book: Book) {
   return coverPalette ?? palettes[numberFor(book.id) % palettes.length]
 }
 
-function ShelfBook({ book, layout, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
+function ShelfBook({ book, layout, compact, selected, reducedMotion, onSelect, onSettled, onTitleWidth }: {
   book: Book
   layout: ShelfBookLayout
+  compact: boolean
   selected: boolean
   reducedMotion: boolean
   onSelect: () => void
@@ -114,6 +115,7 @@ function ShelfBook({ book, layout, selected, reducedMotion, onSelect, onSettled,
     '--book-color': palette.cover,
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
+    '--spine-title-size': `${spineTitleSize(book.title, compact)}px`,
     '--base-lean': `${lean}deg`,
     '--base-rise': `${-Math.abs(spineWidth * Math.sin(lean * Math.PI / 180) / 2)}px`,
   } as CSSProperties
@@ -182,12 +184,14 @@ function InlineDetails({ children, width }: { children: ReactNode; width: number
   return <div ref={containerRef} className="shelf-inline-details" style={{ width }}>{children}<p className="details-scroll-hint" aria-hidden="true">{hasMore ? 'Scroll for full details ↓' : '\u00a0'}</p></div>
 }
 
-function HorizontalBook({ book, onSelect }: { book: Book; onSelect: () => void }) {
+function HorizontalBook({ book, compact, onSelect }: { book: Book; compact: boolean; onSelect: () => void }) {
   const palette = useBookPalette(book)
   const style = {
     '--book-color': palette.cover,
     '--book-ink': palette.ink,
     '--book-accent': palette.accent,
+    '--stack-thickness': `${horizontalBookHeight(book.page_count, compact)}px`,
+    '--stack-title-size': `${horizontalTitleSize(book.title, book.page_count, compact)}px`,
   } as CSSProperties
   return <button type="button" className="stack-book" style={style} onClick={onSelect}
     aria-label={`${book.title}${book.authors.length ? ` by ${book.authors.join(', ')}` : ''}`}
@@ -243,7 +247,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   const maxSpineWidth = Math.max(48, Math.min(compact ? 110 : 160, availableWidth - 156))
   const layouts = books.map((book, index) => {
     const layout = shelfBookLayout(book, index, compact)
-    const spineWidth = Math.min(maxSpineWidth, Math.max(layout.spineWidth, titleWidths[book.id] ?? 0))
+    const spineWidth = spineWidthForTitle(layout.spineWidth, titleWidths[book.id] ?? 0, maxSpineWidth, compact)
     const coverWidth = Math.max(spineWidth, Math.min(layout.coverWidth, availableWidth - 152))
     return { ...layout, spineWidth, coverWidth }
   })
@@ -301,7 +305,7 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   for (let index = 0; index < books.length;) {
     const pair = books.slice(index, index + 2)
     if (index % 10 === 5 && pair.length === 2 && pair.every((book) => book.id !== selectedId && !isMoving(book.id))) {
-      units.push({ kind: 'stack', books: pair, width: compact ? 112 : 142 })
+      units.push({ kind: 'stack', books: pair, width: Math.min(availableWidth, horizontalStackWidth(pair.map((book) => book.title), compact)) })
       index += 2
       continue
     }
@@ -342,10 +346,10 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
           <div className="shelf-row-content">
             {row.items.map(({ value: unit, gapBefore }) => unit.kind === 'stack'
               ? <div className="shelf-stack" key={unit.books[0].id} style={{ width: unit.width, marginLeft: gapBefore }}>
-                  {unit.books.map((book) => <HorizontalBook key={book.id} book={book} onSelect={() => onSelect(book)} />)}
+                  {unit.books.map((book) => <HorizontalBook key={book.id} book={book} compact={compact} onSelect={() => onSelect(book)} />)}
                 </div>
               : <div className="shelf-book-group" key={unit.book.id} style={{ width: unit.width, marginLeft: gapBefore }}>
-                  <ShelfBook book={unit.book} layout={unit.layout} selected={unit.selected} reducedMotion={reducedMotion} onSelect={() => onSelect(unit.book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
+                  <ShelfBook book={unit.book} layout={unit.layout} compact={compact} selected={unit.selected} reducedMotion={reducedMotion} onSelect={() => onSelect(unit.book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
                   {unit.selected && details && <InlineDetails width={unit.detailsWidth}>{details}</InlineDetails>}
                 </div>)}
             {row.hasOrnament && <div className="shelf-ornament" style={{ width: ornamentWidth }} aria-hidden="true">
