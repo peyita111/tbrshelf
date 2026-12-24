@@ -122,7 +122,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .spine-ornament { position: relative; z-index: 1; color: var(--book-accent); font-family: Georgia, serif; font-size: 16px; line-height: 1; }
 .spine-title { position: relative; z-index: 1; display: block; max-height: 67%; overflow: visible; overflow-wrap: anywhere; color: var(--book-ink); font-family: "IM Fell DW Pica", Georgia, serif; font-size: var(--spine-title-size, 15px); line-height: .94; text-align: center; text-transform: uppercase; transform: scale(var(--spine-title-scale, 1)); transform-origin: center; writing-mode: vertical-rl; }
-.spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
+.spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; line-height: 1; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
 .cover-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
