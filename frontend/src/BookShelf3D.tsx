@@ -1,4 +1,5 @@
 import { MathUtils } from 'three'
+import { api } from './api'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
@@ -149,7 +150,7 @@ function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion,
       </span>
       <span className="cover-face" aria-hidden="true">
         {book.cover_url && !brokenCover ? (
-          <img src={book.cover_url} alt="" onError={() => setBrokenCover(true)} />
+          <img src={api.coverUrl(book.cover_url)} alt="" onError={() => setBrokenCover(true)} />
         ) : (
           <span className="cover-fallback"><span>✳</span><strong>{book.title}</strong><small>{book.authors[0] || 'A story for later'}</small></span>
         )}

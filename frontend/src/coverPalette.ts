@@ -59,6 +59,12 @@ function sampleImage(source: string): Promise<BookPalette | null> {
 }
 
 export function coverSourceForSampling(coverUrl: string, bookId: string) {
+  if (coverUrl.startsWith('/api/books/')) {
+    // Keep canvas requests separate from a possibly cached, non-CORS display image.
+    const url = new URL(api.coverUrl(coverUrl), window.location.href)
+    url.searchParams.set('for_color', '1')
+    return url.toString()
+  }
   try {
     const url = new URL(coverUrl, window.location.href)
     if (url.hostname === 'books.google.com') return api.coverForColorUrl(bookId)

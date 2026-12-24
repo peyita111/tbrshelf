@@ -10,6 +10,7 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Enter a title and optional author (for example, `Sido Colette`), or a valid ISBN-10/ISBN-13. ISBN lookups match the identifier and use edition details when available. Shelf search accepts title, author, or ISBN.
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
 - Choose **Undecided** when adding a book if you haven't picked a format. Its shelf filter gathers those books; open one and use **Move to…** to place it in Physical, ePub, or Audiobook. You can also change any book's format in **Edit details**.
+- Open a book and choose **Add a cover** or **Change cover** to search Google Books, upload a JPEG/PNG/WebP image, or paste an HTTPS image link. Changing a cover keeps the other book details. Uploaded images are resized without cropping and appear to visitors on the shared shelf.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
 - **What are you in the mood for?** uses the genres already saved on unread books. Choose one or more themes to see books with all of them; the app does not invent theme labels.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
@@ -33,6 +34,8 @@ Use Node.js 20.19 or newer and pnpm. To work with the online collection from the
 3. Open the local Vite address shown in the terminal and sign in with the bookshelf owner account to add or edit. Both sites read and write the online collection, so an internet connection is required. The original `backend/data/bookshelf.sqlite3` is preserved as a separate historical copy and is not updated by the online sites.
 
 Catalog lookup uses Google Books and Open Library. When a description is missing, the app also checks [Literal's public API](https://literal.club/developers), matching the title and author or an exact ISBN before saving a synopsis. Existing books are checked when selected; new books are checked as they are added. These lookups send the book's title, author and/or ISBN to the catalog. Some books have incomplete catalog records; you can choose a different result if the automatic match is wrong. **Suggest 3 genres** uses the OpenAI Responses API when `OPENAI_API_KEY` is configured on the backend. Keep secret API keys in the backend environment, not in frontend code. The core shelf and manual genre editing work without an OpenAI key.
+
+Google Books requires an [API key](https://developers.google.com/books/docs/v1/using#APIKey) for public requests; without a working key it may reject searches. Enable the Books API in Google Cloud, restrict a key to that API, and set `GOOGLE_BOOKS_API_KEY` as a server-side Vercel environment variable (or in `backend/.env` for local mode). Never put the key in frontend code or Git. Uploaded covers and image links remain available without Google Books.
 
 For isolated local development, leave the three frontend settings blank and run the Python API with `TBR_LOCAL=1` on port 8000. That mode uses the separate SQLite database; it does not synchronize with the online collection.
 
@@ -62,4 +65,17 @@ If the first color save reports that it needs a database update, run this once i
 
 ```sql
 ALTER TABLE public.books ADD COLUMN IF NOT EXISTS spine_color TEXT;
+```
+
+On the first cover upload, the server creates a separate image table with row-level security and no direct Data API grants. If the database role cannot create it, run the following once in the Supabase SQL Editor, then retry the upload:
+
+```sql
+CREATE TABLE IF NOT EXISTS public.book_cover_uploads (
+    book_id TEXT PRIMARY KEY REFERENCES public.books(id) ON DELETE CASCADE,
+    image_data BYTEA NOT NULL,
+    content_type TEXT NOT NULL,
+    version TEXT NOT NULL
+);
+ALTER TABLE public.book_cover_uploads ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.book_cover_uploads FROM PUBLIC, anon, authenticated;
 ```

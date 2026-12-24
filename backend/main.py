@@ -37,7 +37,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
@@ -164,7 +164,7 @@ class BookUpdate(BaseModel):
     synopsis: Optional[str] = None
     genre_tags: Optional[List[str]] = None
     genre_source: Optional[GenreSource] = None
-    cover_url: Optional[str] = None
+    cover_url: Optional[str] = Field(default=None, max_length=4096)
     spine_image: Optional[str] = Field(default=None, max_length=2_000_000)
     spine_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     status: Optional[BookStatus] = None
@@ -191,6 +191,7 @@ def connect_db():
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(DB_PATH)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
     try:
         yield connection
         connection.commit()
@@ -265,6 +266,30 @@ def initialize_db():
             # Older edited records may have had a description deliberately cleared.
             if "synopsis" in columns and "lookup_status" in columns:
                 db.execute("UPDATE books SET synopsis_manually_edited = 1 WHERE lookup_status = 'edited' AND (synopsis IS NULL OR synopsis = '')")
+        ensure_cover_uploads_table(db)
+
+
+def ensure_cover_uploads_table(db):
+    """Create a separate, private image table without changing the existing books."""
+    if hosted_mode():
+        exists = db.execute("SELECT to_regclass('public.book_cover_uploads') AS name").fetchone()["name"]
+        if exists:
+            return
+        db.execute("""CREATE TABLE IF NOT EXISTS public.book_cover_uploads (
+            book_id TEXT PRIMARY KEY REFERENCES public.books(id) ON DELETE CASCADE,
+            image_data BYTEA NOT NULL,
+            content_type TEXT NOT NULL,
+            version TEXT NOT NULL
+        )""")
+        db.execute("ALTER TABLE public.book_cover_uploads ENABLE ROW LEVEL SECURITY")
+        db.execute("REVOKE ALL ON TABLE public.book_cover_uploads FROM PUBLIC, anon, authenticated")
+    else:
+        db.execute("""CREATE TABLE IF NOT EXISTS book_cover_uploads (
+            book_id TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+            image_data BLOB NOT NULL,
+            content_type TEXT NOT NULL,
+            version TEXT NOT NULL
+        )""")
 
 
 def now_iso():
@@ -293,7 +318,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True}}
+    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True, "cover_uploads": True}}
 
 
 @app.get("/api/books")
@@ -337,6 +362,72 @@ def get_book(book_id: str):
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Book not found.")
+    return to_book(row)
+
+
+MAX_COVER_UPLOAD_BYTES = 900_000
+
+
+def image_content_type(data):
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+@app.get("/api/books/{book_id}/uploaded-cover")
+def uploaded_cover(book_id: str, v: Optional[str] = Query(default=None, max_length=100)):
+    with connect_db() as db:
+        if hosted_mode() and not db.execute("SELECT to_regclass('public.book_cover_uploads') AS name").fetchone()["name"]:
+            raise HTTPException(status_code=404, detail="Cover not found.")
+        row = db.execute("SELECT image_data, content_type, version FROM book_cover_uploads WHERE book_id = ?", (book_id,)).fetchone()
+    if not row or (v is not None and v != row["version"]):
+        raise HTTPException(status_code=404, detail="Cover not found.")
+    cache = "public, max-age=31536000, immutable" if v else "no-store"
+    return Response(bytes(row["image_data"]), media_type=row["content_type"], headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff"})
+
+
+@app.put("/api/books/{book_id}/uploaded-cover")
+async def upload_cover(book_id: str, request: FastAPIRequest, expected_updated_at: Optional[str] = Query(default=None, max_length=100)):
+    try:
+        content_length = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="The image size is invalid.")
+    if content_length > MAX_COVER_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="This image is too large. Please choose a smaller image.")
+    data = await request.body()
+    if len(data) > MAX_COVER_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="This image is too large. Please choose a smaller image.")
+    media_type = image_content_type(data)
+    if not media_type or media_type != request.headers.get("content-type", "").split(";", 1)[0].strip().lower():
+        raise HTTPException(status_code=415, detail="Please choose a JPEG, PNG, or WebP image.")
+
+    version = uuid.uuid4().hex
+    cover_url = f"/api/books/{quote(book_id, safe='')}/uploaded-cover?v={version}"
+    try:
+        with connect_db() as db:
+            current = db.execute("SELECT updated_at FROM books WHERE id = ?", (book_id,)).fetchone()
+            if not current:
+                raise HTTPException(status_code=404, detail="Book not found.")
+            if expected_updated_at is not None and current["updated_at"] != expected_updated_at:
+                raise HTTPException(status_code=409, detail="This book changed in another window. Reopen it and try again.")
+            ensure_cover_uploads_table(db)
+            db.execute("""INSERT INTO book_cover_uploads (book_id, image_data, content_type, version)
+                VALUES (?, ?, ?, ?) ON CONFLICT (book_id) DO UPDATE SET
+                image_data = excluded.image_data, content_type = excluded.content_type, version = excluded.version""",
+                (book_id, data, media_type, version))
+            cursor = db.execute("UPDATE books SET cover_url = ?, updated_at = ? WHERE id = ? AND updated_at = ?",
+                (cover_url, now_iso(), book_id, current["updated_at"]))
+            if cursor.rowcount == 0:
+                raise HTTPException(status_code=409, detail="This book changed in another window. Reopen it and try again.")
+            row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    except Exception as error:
+        if getattr(error, "sqlstate", None) == "42501":
+            raise HTTPException(status_code=503, detail="Cover uploads need a one-time database update. See the project README for setup.") from error
+        raise
     return to_book(row)
 
 
@@ -394,7 +485,7 @@ def update_book(book_id: str, payload: BookUpdate):
         "title", "authors", "published_date", "page_count", "runtime_minutes", "synopsis",
         "genre_tags", "genre_source", "cover_url", "isbn", "metadata_source", "metadata_id",
     }
-    if metadata_fields.intersection(updates):
+    if (metadata_fields - {"cover_url"}).intersection(updates):
         # A user edit or an explicitly selected catalog match wins over a pending lookup.
         columns.append("lookup_status = ?")
         values.append("found" if updates.get("metadata_source") else "edited")
@@ -837,6 +928,23 @@ def search_catalog(q: str = Query(min_length=1, max_length=250)):
     ]
 
 
+@app.get("/api/catalog/google-covers")
+def google_cover_search(q: str = Query(min_length=1, max_length=250)):
+    query = q.strip()
+    if not query:
+        return []
+    if looks_like_isbn(query) and not normalized_isbn(query):
+        raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
+    try:
+        return google_books_search(query)
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
+        if isinstance(error, HTTPError) and error.code in (403, 429) and not os.getenv("GOOGLE_BOOKS_API_KEY"):
+            message = "Google Books search needs an API key. You can upload a cover instead."
+        else:
+            message = "Google Books search is unavailable right now. You can upload a cover instead."
+        raise HTTPException(status_code=503, detail=message) from error
+
+
 def normalized_title(value):
     folded = unicodedata.normalize("NFKD", value or "").casefold()
     return " ".join("".join(char if char.isalnum() else " " for char in folded if not unicodedata.combining(char)).split())
@@ -902,16 +1010,41 @@ def choose_catalog_match(title, matches):
     return close[0] if close else None
 
 
+def google_cover_for_match(match, candidates, requested_title):
+    """Only borrow a cover when an ISBN or title and author establish the same book."""
+    requested_isbn = normalized_isbn(requested_title)
+    primary_isbn = requested_isbn or normalized_isbn(match.get("isbn"))
+    title = normalized_title(match.get("title"))
+    authors = {normalized_title(author) for author in (match.get("authors") or []) if normalized_title(author)}
+    for candidate in candidates:
+        if candidate.get("provider") != "Google Books" or not candidate.get("cover_url"):
+            continue
+        candidate_isbn = normalized_isbn(candidate.get("isbn"))
+        if primary_isbn and candidate_isbn:
+            if same_isbn(primary_isbn, candidate_isbn):
+                return candidate["cover_url"]
+            continue
+        if requested_isbn:
+            continue
+        candidate_authors = {normalized_title(author) for author in (candidate.get("authors") or []) if normalized_title(author)}
+        if title and title == normalized_title(candidate.get("title")) and authors.intersection(candidate_authors):
+            return candidate["cover_url"]
+    return None
+
+
 def enrich_new_book(book_id, title):
     with connect_db() as db:
         row = db.execute("SELECT title, lookup_status FROM books WHERE id = ?", (book_id,)).fetchone()
     if row is None or row["title"] != title or row["lookup_status"] != "pending":
         return
     try:
-        match = choose_catalog_match(title, search_catalog(title))
+        candidates = search_catalog(title)
+        match = choose_catalog_match(title, candidates)
         if not match:
             status = "not_found"
         else:
+            if not match.get("cover_url"):
+                match = {**match, "cover_url": google_cover_for_match(match, candidates, title)}
             description = ({"synopsis": match["synopsis"], "source": match["provider"], "url": None}
                            if match.get("synopsis") else find_description(
                                match.get("title"), match.get("authors"), match.get("isbn"),
@@ -930,7 +1063,7 @@ def enrich_new_book(book_id, title):
             # Apply only while the original book is still awaiting this lookup.
             db.execute(
                 """UPDATE books SET title = ?, authors = ?, published_date = ?, page_count = ?, synopsis = ?, synopsis_source = ?, synopsis_source_url = ?,
-                    genre_tags = ?, genre_source = 'catalog', cover_url = ?, isbn = ?,
+                    genre_tags = ?, genre_source = 'catalog', cover_url = COALESCE(cover_url, ?), isbn = ?,
                     metadata_source = ?, metadata_id = ?, lookup_status = ?, updated_at = ?
                     WHERE id = ? AND title = ? AND lookup_status = 'pending'""",
                 (

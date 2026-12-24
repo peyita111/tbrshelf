@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 from urllib.error import URLError
 
 from fastapi import BackgroundTasks, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 import main
@@ -73,6 +74,92 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual(saved["synopsis"], "A catalog synopsis.")
         self.assertEqual(saved["cover_url"], MATCH["cover_url"])
         self.assertEqual(saved["genre_tags"], ["Mystery", "Fiction", "Suspense"])
+
+    def test_missing_cover_uses_matching_google_result_without_replacing_details(self):
+        book, tasks = self.add_book()
+        library = {**MATCH, "cover_url": None, "synopsis": "Original synopsis."}
+        google = {**MATCH, "provider": "Google Books", "provider_id": "google-id", "cover_url": "https://books.google.com/books/content?id=google-id", "synopsis": None, "page_count": None}
+        with patch.object(main, "search_catalog", return_value=[library, google]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["metadata_source"], "Open Library")
+        self.assertEqual(saved["synopsis"], "Original synopsis.")
+        self.assertEqual(saved["cover_url"], google["cover_url"])
+
+    def test_fallback_cover_requires_matching_identity_or_isbn(self):
+        primary = {**MATCH, "cover_url": None, "isbn": None}
+        candidate = {**MATCH, "provider": "Google Books", "authors": ["Other Author"], "isbn": None}
+        self.assertIsNone(main.google_cover_for_match(primary, [candidate], "The Sample Book"))
+        self.assertIsNotNone(main.google_cover_for_match(primary, [{**candidate, "authors": ["A. Writer"]}], "The Sample Book"))
+        exact = {**candidate, "isbn": "9780061120084"}
+        self.assertIsNotNone(main.google_cover_for_match(primary, [exact], "0061120081"))
+        self.assertIsNone(main.google_cover_for_match(primary, [exact], "9780140328721"))
+
+    def test_cover_choice_does_not_cancel_or_get_overwritten_by_lookup(self):
+        book, tasks = self.add_book()
+        custom = "https://example.org/my-cover.jpg"
+        updated = main.update_book(book["id"], main.BookUpdate(cover_url=custom))
+        self.assertEqual(updated["lookup_status"], "pending")
+        with patch.object(main, "search_catalog", return_value=[{**MATCH, "synopsis": "A synopsis."}]):
+            asyncio.run(tasks())
+        saved = main.get_book(book["id"])
+        self.assertEqual(saved["cover_url"], custom)
+        self.assertEqual(saved["synopsis"], "A synopsis.")
+        self.assertEqual(saved["metadata_source"], "Open Library")
+        self.assertEqual(saved["lookup_status"], "found")
+
+    def test_uploaded_cover_is_saved_separately_and_removed_with_the_book(self):
+        image = b"\x89PNG\r\n\x1a\n" + b"test image bytes"
+        with TestClient(main.app) as client:
+            book, tasks = self.add_book()
+            response = client.put(f"/api/books/{book['id']}/uploaded-cover", params={"expected_updated_at": book["updated_at"]}, content=image, headers={"Content-Type": "image/png"})
+            self.assertEqual(response.status_code, 200, response.text)
+            updated = response.json()
+            self.assertEqual(updated["lookup_status"], "pending")
+            self.assertTrue(updated["cover_url"].startswith(f"/api/books/{book['id']}/uploaded-cover?v="))
+            self.assertNotIn("image_data", updated)
+            cover = client.get(updated["cover_url"])
+            self.assertEqual((cover.status_code, cover.content, cover.headers["content-type"]), (200, image, "image/png"))
+            self.assertIn("immutable", cover.headers["cache-control"])
+            self.assertEqual(client.put(f"/api/books/{book['id']}/uploaded-cover", params={"expected_updated_at": book["updated_at"]}, content=image, headers={"Content-Type": "image/png"}).status_code, 409)
+            self.assertEqual(client.put(f"/api/books/{book['id']}/uploaded-cover", content=b"not an image", headers={"Content-Type": "image/png"}).status_code, 415)
+            self.assertEqual(client.put(f"/api/books/{book['id']}/uploaded-cover", content=b"x" * (main.MAX_COVER_UPLOAD_BYTES + 1), headers={"Content-Type": "image/png"}).status_code, 413)
+            replacement = b"\xff\xd8\xff" + b"new test image bytes"
+            replaced = client.put(f"/api/books/{book['id']}/uploaded-cover", params={"expected_updated_at": updated["updated_at"]}, content=replacement, headers={"Content-Type": "image/jpeg"})
+            self.assertEqual(replaced.status_code, 200)
+            new_url = replaced.json()["cover_url"]
+            self.assertNotEqual(new_url, updated["cover_url"])
+            self.assertEqual(client.get(updated["cover_url"]).status_code, 404)
+            self.assertEqual(client.get(new_url).content, replacement)
+            with patch.object(main, "search_catalog", return_value=[{**MATCH, "synopsis": "A synopsis."}]):
+                asyncio.run(tasks())
+            saved = main.get_book(book["id"])
+            self.assertEqual(saved["cover_url"], new_url)
+            self.assertEqual(saved["synopsis"], "A synopsis.")
+            self.assertEqual(client.delete(f"/api/books/{book['id']}").status_code, 204)
+            self.assertEqual(client.get(new_url).status_code, 404)
+
+    def test_cover_upload_reports_missing_database_permissions_without_changing_book(self):
+        class NoCreatePermission(Exception):
+            sqlstate = "42501"
+
+        with TestClient(main.app) as client:
+            book, _ = self.add_book()
+            with patch.object(main, "ensure_cover_uploads_table", side_effect=NoCreatePermission()):
+                response = client.put(f"/api/books/{book['id']}/uploaded-cover", content=b"\x89PNG\r\n\x1a\ncover", headers={"Content-Type": "image/png"})
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("one-time database update", response.json()["detail"])
+            self.assertIsNone(main.get_book(book["id"])["cover_url"])
+
+    def test_google_cover_search_reports_service_failure_and_keeps_result_order(self):
+        matches = [{**MATCH, "provider": "Google Books", "title": title} for title in ("First", "Second")]
+        with patch.object(main, "google_books_search", return_value=matches):
+            self.assertEqual(main.google_cover_search("title"), matches)
+        with patch.object(main, "google_books_search", side_effect=URLError("offline")):
+            with self.assertRaises(HTTPException) as error:
+                main.google_cover_search("title")
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertIn("upload", error.exception.detail.lower())
 
     def test_undecided_book_can_move_formats_without_losing_its_details(self):
         tasks = BackgroundTasks()

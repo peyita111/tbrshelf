@@ -42,6 +42,7 @@ class HostedAccessTests(unittest.TestCase):
                     self.assertEqual(getattr(client, method)(path, headers={"Authorization": "Bearer other"}).status_code, 401)
             self.assertEqual(client.post("/api/books", json={"title": "A book", "format": "undecided"}).status_code, 401)
             self.assertEqual(client.patch("/api/books/1", json={"format": "undecided"}).status_code, 401)
+            self.assertEqual(client.put("/api/books/1/uploaded-cover", content=b"image", headers={"Content-Type": "image/png"}).status_code, 401)
             self.assertEqual(client.post("/api/testing-write", headers={"Authorization": "Bearer owner"}).status_code, 200)
             self.assertEqual(client.get("/api/access").json(), {"can_edit": False, "auth_required": True})
             self.assertEqual(client.get("/api/access", headers={"Authorization": "Bearer owner"}).json(), {"can_edit": True, "auth_required": True})
@@ -122,6 +123,16 @@ class HostedAccessTests(unittest.TestCase):
         queries = [call.args[0] for call in db.execute.call_args_list]
         self.assertIn("ALTER TABLE public.books ADD COLUMN IF NOT EXISTS spine_color TEXT", queries)
         self.assertFalse(any("DROP " in query or "DELETE " in query for query in queries))
+
+    def test_uploaded_cover_table_is_private_in_hosted_mode(self):
+        db = MagicMock()
+        db.execute.return_value.fetchone.return_value = {"name": None}
+        with patch.dict(os.environ, CONFIG, clear=True):
+            main.ensure_cover_uploads_table(db)
+        queries = [call.args[0] for call in db.execute.call_args_list]
+        self.assertTrue(any("CREATE TABLE IF NOT EXISTS public.book_cover_uploads" in query for query in queries))
+        self.assertIn("ALTER TABLE public.book_cover_uploads ENABLE ROW LEVEL SECURITY", queries)
+        self.assertIn("REVOKE ALL ON TABLE public.book_cover_uploads FROM PUBLIC, anon, authenticated", queries)
 
     def test_color_edit_reports_a_missing_database_permission(self):
         class NoAlterPermission(Exception):

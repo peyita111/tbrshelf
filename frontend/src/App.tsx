@@ -4,6 +4,7 @@ import { api, ApiError } from './api'
 import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import CoverColorPicker from './CoverColorPicker'
+import CoverPicker from './CoverPicker'
 import { matchesShelfSearch } from './bookSearch'
 import { isbnVariants, looksLikeIsbn } from './isbn'
 import { booksForThemes, themesForBooks } from './moods'
@@ -45,6 +46,15 @@ function capitalizeTitleWords(title: string) {
     (_match, separator: string, letter: string) => separator + letter.toLocaleUpperCase())
 }
 
+function googleCoverPage(coverUrl: string | null) {
+  if (!coverUrl) return null
+  try {
+    const url = new URL(coverUrl)
+    const id = url.searchParams.get('id')
+    return url.hostname === 'books.google.com' && id ? `https://books.google.com/books?${new URLSearchParams({ id })}` : null
+  } catch { return null }
+}
+
 export default function App() {
   const [books, setBooks] = useState<Book[]>([])
   const [catalogTitles, setCatalogTitles] = useState<Record<string, string>>({})
@@ -78,6 +88,7 @@ export default function App() {
   const [searching, setSearching] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [editing, setEditing] = useState(false)
+  const [showCoverPicker, setShowCoverPicker] = useState(false)
   const [editingOriginal, setEditingOriginal] = useState<Book | null>(null)
   const [formError, setFormError] = useState('')
   const [editTitle, setEditTitle] = useState('')
@@ -98,6 +109,7 @@ export default function App() {
   const refreshShelfRef = useRef<() => void>(() => {})
   const shelfRef = useRef<HTMLElement>(null)
   const detailsRef = useRef<HTMLElement>(null)
+  const coverPickerRef = useRef<HTMLDivElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
   const spineColorRef = useRef<HTMLDivElement>(null)
 
@@ -231,6 +243,7 @@ export default function App() {
   const openBookTitle = selectedBook && selectedBook.metadata_source === 'Open Library' && selectedBook.metadata_id && ['idle', 'found'].includes(selectedBook.lookup_status)
     ? matchingCatalogTitle(selectedBook.title, catalogTitles[selectedBook.metadata_id])
     : selectedBook?.title ?? ''
+  const coverSourceLink = googleCoverPage(selectedBook?.cover_url ?? null)
 
   useEffect(() => {
     if (selectedId && !selectedBook) { setSelectedId(null); setEditing(false); setMatches([]) }
@@ -271,6 +284,7 @@ export default function App() {
     setEditing(false)
     setFormError('')
     setMoveFormatError('')
+    setShowCoverPicker(false)
   }
 
   function closeBook() {
@@ -278,6 +292,23 @@ export default function App() {
     setMatches([])
     setEditing(false)
     setFormError('')
+    setShowCoverPicker(false)
+  }
+
+  function closeCoverPicker() {
+    setShowCoverPicker(false)
+    window.requestAnimationFrame(() => detailsRef.current?.scrollTo({ top: 0, behavior: 'auto' }))
+  }
+
+  function openCoverPicker() {
+    setShowCoverPicker(true)
+    window.requestAnimationFrame(() => {
+      const details = detailsRef.current
+      const picker = coverPickerRef.current
+      if (!details || !picker) return
+      const top = details.scrollTop + picker.getBoundingClientRect().top - details.getBoundingClientRect().top
+      details.scrollTo({ top: Math.max(0, top - 8), behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    })
   }
 
   function chooseForMe() {
@@ -326,6 +357,7 @@ export default function App() {
     setSelectedId(null)
     setMatches([])
     setEditing(false)
+    setShowCoverPicker(false)
   }
 
   async function signIn(event: FormEvent) {
@@ -407,6 +439,7 @@ export default function App() {
   }
 
   function startEditing(book: Book, focusSpine = false) {
+    setShowCoverPicker(false)
     setEditingOriginal(book)
     setEditTitle(book.title)
     setEditAuthor(book.authors.join(', '))
@@ -587,6 +620,8 @@ export default function App() {
                 <div><span>Format</span><strong>{formats.find((format) => format.id === selectedBook.format)?.label}</strong></div>
               </div>
             </div>
+            {canEdit && <button type="button" className="cover-picker-toggle" aria-expanded={showCoverPicker} onClick={() => showCoverPicker ? closeCoverPicker() : openCoverPicker()}>{selectedBook.cover_url ? 'Change cover' : 'Add a cover'} ↗</button>}
+            {canEdit && showCoverPicker && <div ref={coverPickerRef}><CoverPicker key={selectedBook.id} book={selectedBook} onUpdated={mergeBook} onClose={closeCoverPicker} /></div>}
             {canEdit && selectedBook.format === 'undecided' && <div className="format-move">
               <label>Ready to choose a format?
                 <select aria-label={`Move ${selectedBook.title} to a format`} value="" disabled={movingFormat} onChange={(event) => void moveToFormat(event.target.value as BookFormat)}>
@@ -602,6 +637,7 @@ export default function App() {
             {selectedBook.genre_tags.length > 0 && <div className="genre-list" aria-label="Genres">{selectedBook.genre_tags.slice(0, 3).map((genre, index) => <span key={`${genre}-${index}`}>{genre}</span>)}</div>}
             <div className="synopsis-block"><p className="section-label">ABOUT THE BOOK</p><p className="synopsis">{selectedBook.synopsis || (selectedBook.lookup_status === 'pending' || descriptionLookingId === selectedBook.id ? 'Looking for a synopsis…' : canEdit ? 'A description isn’t available yet. You can add one in Edit details.' : 'A description isn’t available yet.')}</p>{selectedBook.synopsis && selectedBook.synopsis_source && selectedBook.synopsis_source !== selectedBook.metadata_source && <p className="source-note">Synopsis from {selectedBook.synopsis_source_url ? <a href={selectedBook.synopsis_source_url} target="_blank" rel="noreferrer">{selectedBook.synopsis_source} ↗</a> : selectedBook.synopsis_source}.</p>}</div>
             {selectedBook.metadata_source && <p className="source-note">Details from {selectedBook.metadata_source}. Check that this is the edition you want.</p>}
+            {coverSourceLink && <p className="source-note cover-source">Cover from <a href={coverSourceLink} target="_blank" rel="noreferrer">Google Books ↗</a><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></p>}
             {matches.length > 0 && <div className="match-list"><p className="section-label">CHOOSE A MATCH</p>{matches.map((match, index) => <button key={`${match.provider}-${match.provider_id}-${index}`} className="match-row" onClick={() => void applyMatch(match)} disabled={searching}>{match.cover_url && <img src={match.cover_url} alt="" />}<span><strong>{match.title}</strong><small>{match.authors.join(', ') || 'Author unknown'} · {displayYear(match.published_date)} · {match.provider}</small></span><span aria-hidden="true">↗</span></button>)}</div>}
             {canEdit && <div className="detail-actions"><button className="primary-button" onClick={() => startEditing(selectedBook)} disabled={selectedBook.lookup_status === 'pending'}>Edit details ↗</button><button className="text-button" onClick={() => startEditing(selectedBook, true)} disabled={selectedBook.lookup_status === 'pending'}>Spine color</button><button className="text-button" onClick={() => void findDetails()} disabled={searching || selectedBook.lookup_status === 'pending'}>{searching ? 'Searching…' : selectedBook.metadata_source ? 'Change match' : 'Find details'}</button><button className="text-button" onClick={() => void changeStatus(selectedBook.status === 'read' ? 'to_read' : 'read')}>{selectedBook.status === 'read' ? 'Move to TBR' : 'Mark as read'}</button><details className="more-actions"><summary>More</summary><div><button onClick={() => void changeStatus(selectedBook.status === 'reading' ? 'to_read' : 'reading')}>{selectedBook.status === 'reading' ? 'Move to to-read' : 'Mark as reading'}</button><button onClick={() => void suggestGenres()} disabled={suggesting}>{suggesting ? 'Suggesting…' : 'Suggest genres'}</button><button className="delete-button" onClick={() => void removeBook()}>Remove book</button></div></details></div>}
           </>}
@@ -675,7 +711,7 @@ export default function App() {
           {recommendedBook && <div ref={recommendationRef} className="recommendation-card">
             <div className="recommendation-cover">
               {recommendedBook.cover_url && recommendedBook.cover_url !== brokenRecommendationCover
-                ? <img src={recommendedBook.cover_url} alt="" onError={() => setBrokenRecommendationCover(recommendedBook.cover_url)} />
+                ? <img src={api.coverUrl(recommendedBook.cover_url)} alt="" onError={() => setBrokenRecommendationCover(recommendedBook.cover_url)} />
                 : <span aria-hidden="true">✳</span>}
             </div>
             <div className="recommendation-copy">
@@ -707,7 +743,7 @@ export default function App() {
               <p className="mood-result-count">{moodBooks.length ? `${moodBooks.length} ${moodBooks.length === 1 ? 'book' : 'books'} for this mood` : 'No unread books match every selected theme yet. Try removing one.'}</p>
               {editing && <p className="choose-empty">Save or cancel your edits before opening a book.</p>}
               {moodBooks.length > 0 && <div className="mood-book-grid">{moodBooks.map((book) => <button type="button" className="mood-book" key={book.id} onClick={() => openDiscoveryBook(book)} disabled={editing}>
-                <span className="mood-book-cover">{book.cover_url && !brokenMoodCovers.has(book.cover_url) ? <img src={book.cover_url} alt="" onError={() => setBrokenMoodCovers((current) => new Set(current).add(book.cover_url!))} /> : <span aria-hidden="true">✳</span>}</span>
+                <span className="mood-book-cover">{book.cover_url && !brokenMoodCovers.has(book.cover_url) ? <img src={api.coverUrl(book.cover_url)} alt="" onError={() => setBrokenMoodCovers((current) => new Set(current).add(book.cover_url!))} /> : <span aria-hidden="true">✳</span>}</span>
                 <span className="mood-book-copy"><strong>{capitalizeTitleWords(book.title)}</strong><small>{book.authors.join(', ') || 'Author to be added'}</small></span>
               </button>)}</div>}
             </>}

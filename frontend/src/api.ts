@@ -16,7 +16,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const finishWrite = ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) ? shelfWrites.begin() : null
   try {
     const headers = new Headers(options?.headers)
-    headers.set('Content-Type', 'application/json')
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
     if (supabase) {
       const { data: { session } } = await supabase.auth.getSession()
       if (session) headers.set('Authorization', `Bearer ${session.access_token}`)
@@ -37,11 +37,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean } }>('/api/health'),
+  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean; cover_uploads?: boolean } }>('/api/health'),
   access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),
   coverForColorUrl: (id: string) => `${API_BASE}/api/books/${encodeURIComponent(id)}/cover-for-color`,
+  coverUrl: (url: string) => url.startsWith('/api/books/') ? `${API_BASE}${url}` : url,
   addBook: (title: string, format: BookFormat) =>
     request<Book>('/api/books', {
       method: 'POST',
@@ -52,9 +53,15 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ ...values, ...(expectedUpdatedAt ? { expected_updated_at: expectedUpdatedAt } : {}) }),
     }),
+  uploadCover: (id: string, image: Blob, expectedUpdatedAt: string) =>
+    request<Book>(`/api/books/${encodeURIComponent(id)}/uploaded-cover?${new URLSearchParams({ expected_updated_at: expectedUpdatedAt })}`, {
+      method: 'PUT', headers: { 'Content-Type': image.type }, body: image,
+    }),
   deleteBook: (id: string) => request<void>(`/api/books/${id}`, { method: 'DELETE' }),
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
+  googleCovers: (query: string) =>
+    request<CatalogMatch[]>(`/api/catalog/google-covers?q=${encodeURIComponent(query)}`),
   catalogDescription: (workId: string) =>
     request<{ synopsis: string | null; title: string | null }>(`/api/catalog/description?work_id=${encodeURIComponent(workId)}`),
   fillDescription: (id: string) =>
