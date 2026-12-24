@@ -205,11 +205,13 @@ class AutomaticLookupTests(unittest.TestCase):
     def test_cover_picker_rejects_another_authors_same_title_without_a_match(self):
         wrong = {**MATCH, "title": "We Are All Witches", "authors": ["Mairi Kidd"],
                  "isbn": None, "cover_url": "https://example.org/wrong.jpg"}
+        unrelated = {**wrong, "title": "We Are All Weird", "authors": ["Seth Godin"],
+                     "cover_url": "https://example.org/unrelated.jpg"}
         unknown = {**wrong, "authors": [], "cover_url": "https://example.org/unknown.jpg"}
         right = {**wrong, "title": "We Are All Witches: Everyday Magic", "authors": ["Lida Pavlova"],
                  "cover_url": "https://example.org/right.jpg"}
         with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(
-            main, "literal_books_search", return_value=[wrong, unknown]
+            main, "literal_books_search", return_value=[wrong, unrelated, unknown]
         ), patch.object(main, "open_library_cover_search", return_value=[]):
             self.assertEqual(main.search_covers("We Are All Witches", "Lida Pavlova"), [unknown])
         with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(

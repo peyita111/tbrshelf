@@ -1063,13 +1063,13 @@ def search_covers(q: str = Query(min_length=1, max_length=250), author: str = Qu
         return bool(author_name and any(author_name in name or name in author_name
                                         for name in (normalized_title(value) for value in item.get("authors") or []) if name))
 
-    # A shared title does not make two books interchangeable.  If the saved
-    # author is known, do not suggest another author's cover for that title,
-    # even when no correct match was found.  An exact ISBN is authoritative.
+    # When the author is known, do not fill the picker with other authors'
+    # books just because they share a few words.  Keep authorless exact-title
+    # editions for review.  An exact ISBN is authoritative over the author.
     if author_name and not requested_isbn:
-        matches = [item for item in matches if not (
+        matches = [item for item in matches if has_author(item) or (
+            not item.get("authors") and
             (normalized_title(item.get("title")) == target or normalized_title(item.get("title")).startswith(target + " "))
-            and item.get("authors") and not has_author(item)
         )]
 
     # When we know the book's author and have a clear title match, avoid filling
