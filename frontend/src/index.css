@@ -235,6 +235,8 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .cover-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; }
 .cover-result-actions a { color: #806356; font-size: 12px; }
 .cover-manual { display: grid; gap: 14px; border-top: 1px solid #e5dcd3; margin-top: 14px; padding-top: 14px; }
+.cover-web-search { margin: 0; color: #827469; font-size: 13px; }
+.cover-web-search a { color: var(--wine); text-decoration: underline; text-underline-offset: 3px; }
 .cover-manual small { flex: 1 1 100%; color: #978576; font-size: 12px; }
 .cover-manual form button { flex: 0 0 auto; }
 .cover-picker .form-error { margin: 12px 0 0; }

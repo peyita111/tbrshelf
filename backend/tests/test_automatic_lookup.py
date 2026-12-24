@@ -202,6 +202,29 @@ class AutomaticLookupTests(unittest.TestCase):
                 main.search_covers("9780061120085", "")
         self.assertEqual(error.exception.status_code, 422)
 
+    def test_cover_picker_rejects_another_authors_same_title_without_a_match(self):
+        wrong = {**MATCH, "title": "We Are All Witches", "authors": ["Mairi Kidd"],
+                 "isbn": None, "cover_url": "https://example.org/wrong.jpg"}
+        unknown = {**wrong, "authors": [], "cover_url": "https://example.org/unknown.jpg"}
+        right = {**wrong, "title": "We Are All Witches: Everyday Magic", "authors": ["Lida Pavlova"],
+                 "cover_url": "https://example.org/right.jpg"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(
+            main, "literal_books_search", return_value=[wrong, unknown]
+        ), patch.object(main, "open_library_cover_search", return_value=[]):
+            self.assertEqual(main.search_covers("We Are All Witches", "Lida Pavlova"), [unknown])
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(
+            main, "literal_books_search", return_value=[wrong, right]
+        ), patch.object(main, "open_library_cover_search", return_value=[]):
+            self.assertEqual(main.search_covers("We Are All Witches", "Lida Pavlova"), [right])
+
+    def test_cover_picker_exact_isbn_takes_priority_over_author(self):
+        edition = {**MATCH, "isbn": "9780061120084", "authors": ["A. Writer"],
+                   "cover_url": "https://example.org/edition.jpg"}
+        with patch.dict(os.environ, {"GOOGLE_BOOKS_API_KEY": ""}), patch.object(
+            main, "literal_books_search", return_value=[edition]
+        ), patch.object(main, "open_library_cover_search", return_value=[]):
+            self.assertEqual(main.search_covers("9780061120084", "Another Author"), [edition])
+
     def test_cover_picker_can_use_a_configured_google_key_if_other_catalogs_fail(self):
         google_match = {**MATCH, "provider": "Google Books", "provider_id": "google-id",
                         "cover_url": "https://books.google.com/books/content?id=google-id"}

@@ -42,6 +42,7 @@ export default function CoverPicker({ book, onUpdated, onClose }: {
   const controller = useRef<AbortController | null>(null)
   const cachedResults = useRef(new Map<string, CatalogMatch[]>())
   const author = book.authors[0] ?? ''
+  const imageSearch = `https://www.google.com/search?${new URLSearchParams({ tbm: 'isch', q: [book.title, author, 'book cover'].filter(Boolean).join(' ') })}`
 
   const findCovers = useCallback(async (value: string) => {
     const term = value.trim()
@@ -153,6 +154,7 @@ export default function CoverPicker({ book, onUpdated, onClose }: {
       {results.some((match) => match.provider === 'Google Books' || match.cover_url?.startsWith('https://books.google.com/')) && <div className="google-attribution"><img src="https://books.google.com/googlebooks/images/poweredby.png" width="62" height="30" alt="Powered by Google" /></div>}
     </div>}
     <div className="cover-manual">
+      <p className="cover-web-search"><a href={imageSearch} target="_blank" rel="noreferrer">Find a cover online</a><br /><small>Copy an image address or save an image to upload below.</small></p>
       <form onSubmit={upload}>
         <label>Or upload an image<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /></label>
         <small>JPEG, PNG, or WebP · visible on your shared shelf</small>
