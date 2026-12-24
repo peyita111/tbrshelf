@@ -8,7 +8,7 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - The frontend and API scaffold live in `frontend/` and `backend/`.
 - The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Include an author's first or last name with the title (for example, `Sido Colette`) to help find it. When matched, only the book title is saved; otherwise the original input remains for editing or choosing a match. Shelf search also accepts title and author together.
-- All formats can appear together in one row, or be filtered by format. The shelf opens with closed spines; choose a book to turn it and show its details beside the cover.
+- All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
 - Default spines use the book title and author and draw their color from the cover when it can be read. Books without a readable cover use a shelf color.

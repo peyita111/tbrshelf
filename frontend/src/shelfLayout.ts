@@ -16,10 +16,65 @@ export function numberFor(value: string) {
 
 export function shelfBookLayout(book: Pick<Book, 'id' | 'page_count'>, index: number, compact: boolean): ShelfBookLayout {
   const number = numberFor(book.id)
-  const height = (compact ? 205 : 265) + (number % (compact ? 58 : 95))
-  const spineWidth = Math.round(Math.max(compact ? 43 : 52, Math.min(compact ? 76 : 92, (compact ? 36 : 42) + (book.page_count ?? 260) / 17)))
+  const height = (compact ? 160 : 205) + (number % (compact ? 55 : 75))
+  const spineWidth = Math.round(Math.max(compact ? 39 : 46, Math.min(compact ? 68 : 82, (compact ? 32 : 37) + (book.page_count ?? 260) / 19)))
   const lean = [-5, -5, 0, 4, 4, 0, -4, -4, 0, 5, 5, 0][index % 12]
   return { height, spineWidth, coverWidth: Math.round(height * 0.67), lean }
+}
+
+export type ShelfPackingItem<T> = { value: T; width: number; gapBefore: number }
+export type PackedShelfRow<T> = { items: ShelfPackingItem<T>[]; hasOrnament: boolean }
+
+/** Pack the books into shelves, leaving room for a small ornament when possible. */
+export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: number, ornamentWidth: number): PackedShelfRow<T>[] {
+  const rows: PackedShelfRow<T>[] = []
+  const normalWidth = Math.max(1, availableWidth - ornamentWidth)
+  let row: ShelfPackingItem<T>[] = []
+  let used = 0
+
+  const flush = () => {
+    if (row.length) rows.push({ items: row, hasOrnament: true })
+    row = []
+    used = 0
+  }
+
+  for (const item of items) {
+    if (item.width > normalWidth) {
+      flush()
+      rows.push({ items: [{ ...item, gapBefore: 0 }], hasOrnament: false })
+      continue
+    }
+    let gap = row.length ? item.gapBefore : 0
+    if (row.length && used + gap + item.width > normalWidth) {
+      flush()
+      gap = 0
+    }
+    row.push({ ...item, gapBefore: gap })
+    used += gap + item.width
+  }
+  flush()
+
+  // Avoid a mostly empty final shelf when books can be shared with the row above.
+  const last = rows[rows.length - 1]
+  const previous = rows[rows.length - 2]
+  if (last?.hasOrnament && previous?.hasOrnament) {
+    const originalGaps = new Map(items.map((item) => [item.value, item.gapBefore]))
+    const rowWidth = (entries: ShelfPackingItem<T>[]) => entries.reduce((sum, entry) => sum + entry.width + entry.gapBefore, 0)
+    while (previous.items.length > 1) {
+      const moved = previous.items[previous.items.length - 1]
+      const first = last.items[0]
+      const joiningGap = originalGaps.get(first.value) ?? 0
+      const oldPreviousWidth = rowWidth(previous.items)
+      const oldLastWidth = rowWidth(last.items)
+      const nextPreviousWidth = oldPreviousWidth - moved.width - moved.gapBefore
+      const nextLastWidth = oldLastWidth + moved.width + joiningGap
+      if (nextLastWidth > normalWidth || Math.abs(nextPreviousWidth - nextLastWidth) >= Math.abs(oldPreviousWidth - oldLastWidth)) break
+      previous.items.pop()
+      last.items[0] = { ...first, gapBefore: joiningGap }
+      last.items.unshift({ ...moved, gapBefore: 0 })
+    }
+  }
+  return rows
 }
 
 /** Keep the turning cover inside the width reserved by the book's flex item. */

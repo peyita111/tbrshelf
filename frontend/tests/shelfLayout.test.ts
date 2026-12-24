@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, spacingBetween } from '../src/shelfLayout.ts'
+import { coverAngleFor, packShelfRows, spacingBetween } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -62,4 +62,36 @@ test('the turning cover stays within the space reserved for its book', () => {
     }
     assert.equal(coverAngleFor(book, 1), 0)
   }
+})
+
+test('books wrap into vertical shelves without losing or reordering them', () => {
+  const items = Array.from({ length: 31 }, (_, index) => ({ value: index, width: 40 + index % 5 * 8, gapBefore: index % 3 * 5 }))
+  const rows = packShelfRows(items, 340, 58)
+  assert.ok(rows.length > 1)
+  assert.deepEqual(rows.flatMap((row) => row.items.map((item) => item.value)), items.map((item) => item.value))
+  for (const row of rows) {
+    const used = row.items.reduce((sum, item) => sum + item.width + item.gapBefore, 0)
+    assert.ok(used + (row.hasOrnament ? 58 : 0) <= 340)
+    assert.equal(row.items[0].gapBefore, 0)
+  }
+})
+
+test('an open book gets room for its cover and details without forcing horizontal scrolling', () => {
+  const items = [
+    { value: 'spine', width: 55, gapBefore: 0 },
+    { value: 'open', width: 320, gapBefore: 9 },
+    { value: 'next', width: 55, gapBefore: 9 },
+  ]
+  const rows = packShelfRows(items, 340, 58)
+  assert.deepEqual(rows.map((row) => row.items.map((item) => item.value)), [['spine'], ['open'], ['next']])
+  assert.equal(rows[1].hasOrnament, false)
+  assert.equal(rows[1].items[0].gapBefore, 0)
+})
+
+test('the last shelves share books more evenly when space allows', () => {
+  const items = Array.from({ length: 6 }, (_, index) => ({ value: index, width: 50, gapBefore: 5 }))
+  const rows = packShelfRows(items, 300, 50)
+  assert.deepEqual(rows.map((row) => row.items.length), [3, 3])
+  assert.deepEqual(rows.flatMap((row) => row.items.map((item) => item.value)), [0, 1, 2, 3, 4, 5])
+  for (const row of rows) assert.ok(row.items.reduce((sum, item) => sum + item.width + item.gapBefore, 0) + 50 <= 300)
 })
