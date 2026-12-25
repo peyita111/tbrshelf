@@ -155,6 +155,30 @@ def access(request: FastAPIRequest):
 class BookCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     format: BookFormat
+    reviewed: bool = False
+    authors: List[str] = Field(default_factory=list)
+    published_date: Optional[str] = None
+    page_count: Optional[int] = Field(default=None, ge=0)
+    synopsis: Optional[str] = None
+    synopsis_source: Optional[str] = None
+    synopsis_source_url: Optional[str] = None
+    synopsis_manually_edited: bool = False
+    genre_tags: List[str] = Field(default_factory=list)
+    genre_source: GenreSource = 'manual'
+    cover_url: Optional[str] = Field(default=None, max_length=4096)
+    isbn: Optional[str] = None
+    language: Optional[BookLanguage] = None
+    metadata_source: Optional[str] = None
+    metadata_id: Optional[str] = None
+
+
+class CatalogPreview(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    authors: List[str] = Field(default_factory=list)
+    isbn: Optional[str] = None
+    provider: Optional[str] = None
+    provider_id: Optional[str] = None
+    synopsis: Optional[str] = None
 
 
 class BookUpdate(BaseModel):
@@ -404,7 +428,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True, "cover_uploads": True, "language_sorting": True}}
+    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True, "cover_uploads": True, "language_sorting": True, "reviewed_add": True}}
 
 
 @app.get("/api/books")
@@ -422,15 +446,42 @@ def create_book(payload: BookCreate, background_tasks: BackgroundTasks):
     if looks_like_isbn(query) and not normalized_isbn(query):
         raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
     title, isbn = split_book_query(query)
+    if payload.reviewed:
+        isbn = normalized_isbn(payload.isbn) if payload.isbn else None
+        if payload.isbn and not isbn:
+            raise HTTPException(status_code=422, detail="That ISBN looks invalid. Check the digits and try again.")
+        if payload.cover_url:
+            try:
+                cover = urlsplit(payload.cover_url)
+                if cover.scheme != 'https' or not cover.hostname or cover.username or cover.password or cover.port not in (None, 443):
+                    raise ValueError('invalid cover')
+            except ValueError:
+                raise HTTPException(status_code=422, detail='Please use a valid HTTPS cover image link.')
+        title = query
     book_id = str(uuid.uuid4())
     created_at = now_iso()
     with connect_db() as db:
-        db.execute(
-            "INSERT INTO books (id, title, format, isbn, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
-            (book_id, title, payload.format, isbn, created_at, created_at),
-        )
+        if payload.reviewed:
+            if payload.language and hosted_mode():
+                ensure_language_columns(db)
+            columns = ['id', 'title', 'format', 'isbn', 'added_at', 'updated_at', 'lookup_status', 'authors',
+                       'published_date', 'page_count', 'synopsis', 'synopsis_source', 'synopsis_source_url',
+                       'synopsis_manually_edited', 'genre_tags', 'genre_source', 'cover_url', 'metadata_source', 'metadata_id']
+            values = [book_id, title, payload.format, isbn, created_at, created_at, 'found' if payload.metadata_source else 'edited',
+                      json.dumps(payload.authors), payload.published_date, payload.page_count, payload.synopsis,
+                      payload.synopsis_source, payload.synopsis_source_url, int(payload.synopsis_manually_edited),
+                      json.dumps(payload.genre_tags[:8]), payload.genre_source, payload.cover_url, payload.metadata_source, payload.metadata_id]
+            if payload.language:
+                columns.extend(['language', 'language_checked_at'])
+                values.extend([payload.language, created_at])
+            db.execute('INSERT INTO books (' + ', '.join(columns) + ') VALUES (' + ', '.join('?' for _ in columns) + ')', values)
+        else:
+            db.execute(
+                "INSERT INTO books (id, title, format, isbn, added_at, updated_at, lookup_status) VALUES (?, ?, ?, ?, ?, ?, 'pending')",
+                (book_id, title, payload.format, isbn, created_at, created_at),
+            )
         row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
-    if not hosted_mode():
+    if not payload.reviewed and not hosted_mode():
         background_tasks.add_task(enrich_new_book, book_id, title)
     return to_book(row)
 
@@ -1215,6 +1266,21 @@ def catalog_description(work_id: str = Query(max_length=100)):
         return {"synopsis": plain_description(work.get("description")), "title": title.strip() if isinstance(title, str) and title.strip() else None}
     except (HTTPError, URLError, TimeoutError, ValueError, OSError):
         return {"synopsis": None, "title": None}
+
+
+@app.post('/api/catalog/preview')
+def catalog_preview(payload: CatalogPreview):
+    """Look up a selected match without creating or changing a book."""
+    result = None
+    if payload.synopsis:
+        source_url = ('https://literal.club/book/' + payload.provider_id
+                      if payload.provider == 'Literal' and payload.provider_id
+                      and re.fullmatch(r'[A-Za-z0-9-]{1,200}', payload.provider_id) else None)
+        result = {'synopsis': payload.synopsis, 'source': payload.provider, 'url': source_url}
+    else:
+        result = find_description(payload.title, payload.authors, payload.isbn, payload.provider, payload.provider_id)
+    return {'synopsis': result['synopsis'] if result else None, 'source': result['source'] if result else None,
+            'url': result['url'] if result else None, 'themes': description_evidence_tags(result['synopsis']) if result else []}
 
 
 @app.get("/api/catalog/search")

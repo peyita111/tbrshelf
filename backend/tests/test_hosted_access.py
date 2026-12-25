@@ -41,6 +41,7 @@ class HostedAccessTests(unittest.TestCase):
                     self.assertEqual(getattr(client, method)(path).status_code, 401)
                     self.assertEqual(getattr(client, method)(path, headers={"Authorization": "Bearer other"}).status_code, 401)
             self.assertEqual(client.post("/api/books", json={"title": "A book", "format": "undecided"}).status_code, 401)
+            self.assertEqual(client.post("/api/catalog/preview", json={"title": "A book"}).status_code, 401)
             self.assertEqual(client.patch("/api/books/1", json={"format": "undecided"}).status_code, 401)
             self.assertEqual(client.post("/api/books/1/detect-language").status_code, 401)
             self.assertEqual(client.put("/api/books/1/uploaded-cover", content=b"image", headers={"Content-Type": "image/png"}).status_code, 401)

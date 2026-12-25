@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, packShelfRowsWithGapDecorations, planShelfDecorations, planStackDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, packShelfRowsWithGapDecorations, planForegroundDecorations, planShelfDecorations, planStackDecorations, pyramidStack, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -29,6 +29,26 @@ function overlaps(a: ReturnType<typeof corners>, b: ReturnType<typeof corners>) 
 function layout(spineWidth: number, height: number, lean: number): ShelfBookLayout {
   return { spineWidth, height, lean, coverWidth: Math.round(height * .67) }
 }
+
+test('stacked books form a stable pyramid without changing book dimensions', () => {
+  const books = [{ id: 'large' }, { id: 'small' }, { id: 'middle' }, { id: 'same-size' }]
+  const result = pyramidStack(books, [220, 130, 180, 180], [60, 30, 45, 32])
+  assert.deepEqual(result.map((item) => item.book.id), ['small', 'middle', 'same-size', 'large'])
+  assert.deepEqual(result.map((item) => item.width), [130, 180, 180, 220])
+  assert.deepEqual(result.map((item) => item.thickness), [30, 45, 32, 60])
+  assert.deepEqual(books.map((book) => book.id), ['large', 'small', 'middle', 'same-size'])
+})
+
+test('foreground trinkets do not reserve space and always attach to an upright book', () => {
+  const rows = [{ uprightIndices: [0, 3] }, { uprightIndices: [] }, { uprightIndices: [1, 2] }]
+  const names = ['yarn', 'apple', 'star']
+  const planned = planForegroundDecorations(rows, 12, names, 'my shelf')
+  assert.deepEqual(planned, planForegroundDecorations(rows, 12, names, 'my shelf'))
+  assert.ok(planned.some((item) => item?.name === 'yarn'))
+  assert.equal(planned[1], null)
+  planned.forEach((item, index) => { if (item) assert.ok(rows[index].uprightIndices.includes(item.itemIndex)) })
+  assert.ok(planForegroundDecorations(rows, 3, names, 'few').every((item) => item === null))
+})
 
 test('varied stacks keep the chosen book order and stay stable across renders', () => {
   const books = Array.from({ length: 45 }, (_, index) => ({ id: `book-${index}` }))

@@ -50,6 +50,44 @@ class AutomaticLookupTests(unittest.TestCase):
         book = main.create_book(main.BookCreate(title=title, format="physical"), tasks)
         return book, tasks
 
+    def test_reviewed_add_saves_the_user_reviewed_fields_without_background_overwrite(self):
+        tasks = BackgroundTasks()
+        payload = main.BookCreate(title="A reviewed title", format="epub", reviewed=True,
+                                  authors=["A. Writer"], published_date="2021", page_count=456,
+                                  synopsis="My edited description.", synopsis_manually_edited=True,
+                                  genre_tags=["Mystery", "Family"], genre_source="manual",
+                                  cover_url="https://example.org/cover.jpg", isbn="9780061120084",
+                                  language="en", metadata_source="Open Library", metadata_id="/works/OL123W")
+        saved = main.create_book(payload, tasks)
+        self.assertEqual(tasks.tasks, [])
+        self.assertEqual(main.get_book(saved["id"])["synopsis"], "My edited description.")
+        self.assertEqual(saved["authors"], ["A. Writer"])
+        self.assertEqual(saved["page_count"], 456)
+        self.assertEqual(saved["genre_tags"], ["Mystery", "Family"])
+        self.assertEqual(saved["cover_url"], "https://example.org/cover.jpg")
+        self.assertEqual(saved["isbn"], "9780061120084")
+        self.assertEqual(saved["language"], "en")
+        self.assertTrue(saved["synopsis_manually_edited"])
+        self.assertEqual(saved["lookup_status"], "found")
+
+    def test_reviewed_add_rejects_invalid_isbn_or_cover_without_creating_a_book(self):
+        for changes in ({"isbn": "9780000000000"}, {"cover_url": "http://example.org/cover.jpg"},
+                        {"cover_url": "https://user:pass@example.org/cover.jpg"}):
+            with self.subTest(changes=changes), self.assertRaises(HTTPException) as error:
+                main.create_book(main.BookCreate(title="A book", format="physical", reviewed=True, **changes), BackgroundTasks())
+            self.assertEqual(error.exception.status_code, 422)
+        self.assertEqual(main.list_books(), [])
+
+    def test_preview_enriches_a_match_without_saving_any_books(self):
+        result = {"synopsis": "A mystery about a haunted house.", "source": "Literal", "url": "https://literal.club/book/example"}
+        payload = main.CatalogPreview(title="A book", authors=["A. Writer"], provider="Open Library", provider_id="/works/OL123W")
+        with patch.object(main, "find_description", return_value=result) as lookup:
+            preview = main.catalog_preview(payload)
+        lookup.assert_called_once_with("A book", ["A. Writer"], None, "Open Library", "/works/OL123W")
+        self.assertEqual(preview["synopsis"], result["synopsis"])
+        self.assertIn("Mystery", preview["themes"])
+        self.assertEqual(main.list_books(), [])
+
     def test_stale_edits_do_not_overwrite_a_newer_change(self):
         book, _ = self.add_book()
         changed = main.update_book(book["id"], main.BookUpdate(title="Updated elsewhere", expected_updated_at=book["updated_at"]))

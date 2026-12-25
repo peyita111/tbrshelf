@@ -177,6 +177,30 @@ export function horizontalStackBookWidths(books: Pick<Book, 'id' | 'title'>[], c
   return books.map((book) => horizontalBookWidth(book, compact))
 }
 
+/** Keep the widest books at the bottom while preserving their real dimensions. */
+export function pyramidStack<T>(books: T[], widths: number[], thicknesses: number[]) {
+  return books.map((book, index) => ({ book, width: widths[index], thickness: thicknesses[index], index }))
+    .sort((left, right) => left.width - right.width || left.index - right.index)
+}
+
+/** Small objects sit over upright spines without taking a book's shelf space. */
+export function planForegroundDecorations(
+  rows: readonly { uprightIndices: readonly number[] }[], bookCount: number,
+  names: readonly string[], seed: string,
+) {
+  const plans: ({ name: string; itemIndex: number } | null)[] = rows.map(() => null)
+  const eligible = rows.flatMap((row, index) => row.uprightIndices.length ? [index] : [])
+  if (bookCount < 4 || !eligible.length || !names.length) return plans
+  const orderedNames = [...(names.includes('yarn') ? ['yarn'] : []), ...shuffledForShelf(names.filter((name) => name !== 'yarn'), `${seed}:foreground-names`)]
+  const rowOrder = shuffledForShelf(eligible, `${seed}:foreground-rows`)
+  const count = Math.min(rowOrder.length, orderedNames.length, Math.max(1, Math.floor(bookCount / 5)))
+  rowOrder.slice(0, count).forEach((rowIndex, index) => {
+    const choices = rows[rowIndex].uprightIndices
+    plans[rowIndex] = { name: orderedNames[index], itemIndex: choices[numberFor(`${seed}:foreground-item:${rowIndex}`) % choices.length] }
+  })
+  return plans
+}
+
 export function horizontalStackWidth(books: Pick<Book, 'id' | 'title'>[], compact: boolean) {
   return Math.max(0, ...horizontalStackBookWidths(books, compact))
 }

@@ -41,6 +41,7 @@ after(async () => { await browser?.close(); server?.kill() })
 async function makePage(viewport = { width: 1200, height: 850 }) {
   const context = await browser.newContext({ viewport, acceptDownloads: true })
   const page = await context.newPage()
+  page.setDefaultTimeout(8000)
   const data = Array.from({ length: 9 }, (_, index) => fixtureBook(index + 1)).reverse()
   const trash = []
   let writes = 0
@@ -52,14 +53,21 @@ async function makePage(viewport = { width: 1200, height: 850 }) {
     const method = request.method()
     let body
     if (url.pathname === '/api/access') body = { can_edit: true, auth_required: false }
-    else if (url.pathname === '/api/health') body = { ok: true, features: { isbn_search: true, undecided_format: true, cover_uploads: true, language_sorting: true } }
+    else if (url.pathname === '/api/health') body = { ok: true, features: { isbn_search: true, undecided_format: true, cover_uploads: true, language_sorting: true, reviewed_add: true } }
     else if (url.pathname === '/api/books' && method === 'GET') body = data
     else if (url.pathname === '/api/books' && method === 'POST') {
-      const input = request.postDataJSON(); const book = { ...fixtureBook(10), title: 'The ISBN Story', isbn: input.title, format: input.format, authors: ['ISBN Author'] }
+      const input = request.postDataJSON(); const book = { ...fixtureBook(10), ...input, language_checked_at: null, lookup_status: input.metadata_source ? 'found' : 'edited' }
       data.unshift(book); body = book
     } else if (url.pathname === '/api/catalog/description') body = { title: 'Fixture Book 9', synopsis: null }
     else if (url.pathname === '/api/catalog/covers') body = []
-    else if (url.pathname === '/api/catalog/search') body = [{ provider: 'Open Library', provider_id: '/works/OL123W', title: 'Fixture Book 9', authors: ['Test Author'], published_date: '2024', page_count: 480, synopsis: null, categories: [], cover_url: null, isbn: null }]
+    else if (url.pathname === '/api/catalog/preview') body = { synopsis: 'A mystery about a lost book.', source: 'Literal', url: null, themes: ['Mystery'] }
+    else if (url.pathname === '/api/catalog/search') {
+      const query = url.searchParams.get('q')
+      body = query === '9780061120084'
+        ? [{ provider: 'Open Library', provider_id: '/works/OL123W', title: 'The ISBN Story', authors: ['ISBN Author'], published_date: '2022', page_count: 240, synopsis: null, categories: ['Mystery'], cover_url: null, isbn: '9780061120084', query_matches_isbn: true }]
+        : query === 'A completely unknown book' ? []
+          : [{ provider: 'Open Library', provider_id: '/works/OL123W', title: 'Fixture Book 9', authors: ['Test Author'], published_date: '2024', page_count: 480, synopsis: null, categories: [], cover_url: null, isbn: null }]
+    }
     else if (url.pathname === '/api/trash') body = trash
     else if (url.pathname === '/api/backup/restore-book' && method === 'POST') {
       const input = request.postDataJSON(); const index = data.findIndex((book) => book.id === input.book.id)
@@ -87,15 +95,62 @@ async function makePage(viewport = { width: 1200, height: 850 }) {
   return { page, context, data }
 }
 
-test('ISBN add fills details and an existing ISBN is caught before adding', async () => {
+test('ISBN search previews editable details before saving and catches duplicates', async () => {
   const { page, context, data } = await makePage()
   const input = page.getByLabel('Book title, author and ISBN to add')
   await input.fill('9780061120084'); await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await page.getByText('Added “The ISBN Story”', { exact: false }).waitFor()
+  const modal = page.getByRole('dialog', { name: 'Add a book' })
+  await modal.waitFor()
+  await modal.getByText('Details are ready to review.', { exact: false }).waitFor()
+  assert.equal(data.length, 9)
+  assert.equal(await modal.getByLabel('Title', { exact: true }).inputValue(), 'The ISBN Story')
+  assert.equal(await modal.getByLabel('Author', { exact: true }).inputValue(), 'ISBN Author')
+  await modal.getByLabel('Pages', { exact: true }).fill('321')
+  await modal.locator('.new-book-synopsis textarea').fill('My reviewed description.')
+  if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/tbr-add-modal.png` })
+  await modal.getByRole('button', { name: 'Save book' }).click()
+  await page.getByText('“The ISBN Story” was added to your shelf.').waitFor()
   assert.equal(data[0].authors[0], 'ISBN Author')
+  assert.equal(data[0].page_count, 321)
+  assert.equal(data[0].synopsis, 'My reviewed description.')
   await input.fill('9780061120084'); await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await page.getByText('Would you like another copy?', { exact: false }).waitFor()
+  await modal.getByText('Details are ready to review.', { exact: false }).waitFor()
+  await modal.getByRole('button', { name: 'Save book' }).click()
+  await modal.getByText('may already be on your', { exact: false }).waitFor()
   assert.equal(data.length, 10)
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await context.close()
+})
+
+test('unknown books can be entered manually, and cancel never saves', async () => {
+  const { page, context, data } = await makePage({ width: 390, height: 844 })
+  const input = page.getByLabel('Book title, author and ISBN to add')
+  await input.fill('A completely unknown book'); await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: 'Add a book' })
+  await modal.getByText('No match found.', { exact: false }).waitFor()
+  await modal.getByLabel('Author', { exact: true }).fill('A Writer')
+  if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/tbr-add-modal-mobile.png` })
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
+  assert.equal(data.length, 9)
+  await input.fill('A completely unknown book'); await page.getByRole('button', { name: 'Add', exact: true }).click()
+  await modal.getByText('No match found.', { exact: false }).waitFor()
+  await modal.getByLabel('Author', { exact: true }).fill('A Writer')
+  await modal.getByRole('button', { name: 'Save book' }).click()
+  await page.getByText('“A completely unknown book” was added to your shelf.').waitFor()
+  assert.equal(data[0].authors[0], 'A Writer')
+  await context.close()
+})
+
+test('shelf stacks form pyramids and small ornaments sit in front of books', async () => {
+  const { page, context } = await makePage()
+  await page.locator('.shelf-stack').first().waitFor()
+  await page.locator('.shelf-foreground-ornament--yarn').first().waitFor()
+  await page.locator('.shelf-ornament--kettle').first().waitFor()
+  assert.equal(await page.locator('.format-heading').count(), 0)
+  assert.equal(await page.locator('.shelf-foreground-ornament--yarn').first().evaluate((node) => getComputedStyle(node).pointerEvents), 'none')
+  const stackWidths = await page.locator('.shelf-stack').evaluateAll((stacks) => stacks.map((stack) => Array.from(stack.querySelectorAll('.stack-book'), (book) => book.getBoundingClientRect().width)))
+  assert.ok(stackWidths.every((widths) => widths.every((width, index) => !index || width >= widths[index - 1] - 0.1)))
+  if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/tbr-shelf-layout.png`, fullPage: true })
   await context.close()
 })
 

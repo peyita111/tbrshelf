@@ -1,4 +1,4 @@
-import type { Book, BookFormat, CatalogMatch } from './types'
+import type { Book, BookFormat, CatalogMatch, ReviewedBookDraft } from './types'
 import { supabase } from './auth'
 import { shelfWrites } from './shelfSync'
 
@@ -37,7 +37,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean; cover_uploads?: boolean; language_sorting?: boolean } }>('/api/health'),
+  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean; cover_uploads?: boolean; language_sorting?: boolean; reviewed_add?: boolean } }>('/api/health'),
   access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),
@@ -48,6 +48,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ title, format }),
     }),
+  addReviewedBook: (draft: ReviewedBookDraft) => request<Book>('/api/books', { method: 'POST', body: JSON.stringify(draft) }),
   updateBook: (id: string, values: Partial<Book>, expectedUpdatedAt?: string) =>
     request<Book>(`/api/books/${id}`, {
       method: 'PATCH',
@@ -64,6 +65,9 @@ export const api = {
     request<Book>('/api/backup/restore-book', { method: 'POST', body: JSON.stringify({ book, expected_updated_at: expectedUpdatedAt, image_base64: imageBase64 }) }),
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
+  previewCatalogMatch: (match: CatalogMatch) => request<{ synopsis: string | null; source: string | null; url: string | null; themes: string[] }>('/api/catalog/preview', {
+    method: 'POST', body: JSON.stringify({ title: match.title, authors: match.authors, isbn: match.isbn, provider: match.provider, provider_id: match.provider_id, synopsis: match.synopsis }),
+  }),
   coverSearch: (query: string, author: string, signal?: AbortSignal) => {
     const params = new URLSearchParams({ q: query })
     if (author) params.set('author', author.slice(0, 150))

@@ -44,3 +44,23 @@ export type CatalogMatch = {
   cover_url: string | null
   isbn: string | null
 }
+
+export type ReviewedBookDraft = {
+  reviewed: true
+  title: string
+  authors: string[]
+  format: BookFormat
+  language: BookLanguage | null
+  published_date: string | null
+  page_count: number | null
+  isbn: string | null
+  synopsis: string | null
+  synopsis_source: string | null
+  synopsis_source_url: string | null
+  synopsis_manually_edited: boolean
+  genre_tags: string[]
+  genre_source: 'manual' | 'catalog'
+  cover_url: string | null
+  metadata_source: string | null
+  metadata_id: string | null
+}

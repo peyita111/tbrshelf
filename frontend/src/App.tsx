@@ -9,7 +9,7 @@ import MatchReview from './MatchReview'
 import { formats, groupBooksByFormat } from './bookFormats'
 import { languageGroup, languageOptions } from './bookLanguages'
 import type { LanguageGroup } from './bookLanguages'
-import { isPossibleDuplicate, matchesShelfSearch } from './bookSearch'
+import { matchesShelfSearch } from './bookSearch'
 import { isbnVariants, looksLikeIsbn } from './isbn'
 import { availableMoods, bookHasMood } from './bookMoods'
 import { booksForMood, booksWithoutMoods, moodsForBooks, displayBookTags } from './moods'
@@ -21,6 +21,7 @@ type ShelfFilter = BookFormat | 'all'
 
 const CoverPicker = lazy(() => import('./CoverPicker'))
 const Backup = lazy(() => import('./Backup'))
+const NewBookModal = lazy(() => import('./NewBookModal'))
 
 const filters: { id: ShelfFilter; label: string }[] = [{ id: 'all', label: 'All' }, ...formats]
 
@@ -79,12 +80,11 @@ export default function App() {
   const [brokenMoodCovers, setBrokenMoodCovers] = useState<Set<string>>(() => new Set())
   const [title, setTitle] = useState('')
   const [addMessage, setAddMessage] = useState('')
-  const [lastAddedId, setLastAddedId] = useState<string | null>(null)
+  const [newBook, setNewBook] = useState<{ query: string; format: BookFormat } | null>(null)
   const [detailMessage, setDetailMessage] = useState('')
   const [savingDetails, setSavingDetails] = useState(false)
   const [chooseMessage, setChooseMessage] = useState('')
   const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
   const [movingFormat, setMovingFormat] = useState(false)
   const [moveFormatError, setMoveFormatError] = useState('')
   const [error, setError] = useState('')
@@ -102,7 +102,6 @@ export default function App() {
   const [matchQuery, setMatchQuery] = useState('')
   const [matchMessage, setMatchMessage] = useState('')
   const [genreDraft, setGenreDraft] = useState<{ text: string; updatedAt: string } | null>(null)
-  const [duplicate, setDuplicate] = useState<Book | null>(null)
   const [removedBook, setRemovedBook] = useState<{ id: string; title: string } | null>(null)
   const [showFullSynopsis, setShowFullSynopsis] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -235,12 +234,6 @@ export default function App() {
   }, [])
 
   const pendingLookupIds = books.filter((book) => book.lookup_status === 'pending').map((book) => book.id).sort().join(',')
-  useEffect(() => {
-    const book = books.find((item) => item.id === lastAddedId)
-    if (!book || book.lookup_status === 'pending') return
-    setAddMessage(book.lookup_status === 'found' ? `Added “${book.title}” with the details the catalogs provided.` : book.lookup_status === 'not_found' ? `Added “${book.title}”. No reliable match was found; open it to search or add details.` : `Added “${book.title}”. Details are temporarily unavailable; open it to try again.`)
-    setLastAddedId(null)
-  }, [books, lastAddedId])
   useEffect(() => {
     if (!authRequired || !canEdit || !pendingLookupIds) return
     for (const id of pendingLookupIds.split(',')) {
@@ -476,45 +469,28 @@ export default function App() {
     await supabase?.auth.signOut()
   }
 
-  async function addBook(event?: FormEvent, allowDuplicate = false) {
-    event?.preventDefault()
+  function beginAddBook(event: FormEvent) {
+    event.preventDefault()
     const nextTitle = title.trim()
-    if (!nextTitle || saving) return
-    const requestedIsbns = isbnVariants(nextTitle)
-    if (looksLikeIsbn(nextTitle) && !requestedIsbns.length) {
-      setError('That ISBN looks invalid. Check the digits and try again.')
-      return
-    }
-    if (!allowDuplicate) {
-      const possible = books.find((book) => isPossibleDuplicate(book, nextTitle))
-      if (possible) { setDuplicate(possible); return }
-    }
-    setDuplicate(null)
-    setSaving(true)
-    setError('')
-    try {
-      if (requestedIsbns.length || addFormat === 'undecided') {
-        const features = (await api.health()).features
-        if (requestedIsbns.length && !features?.isbn_search) throw new Error('ISBN search is still updating. Please refresh the page and try again shortly.')
-        if (addFormat === 'undecided' && !features?.undecided_format) throw new Error('The Undecided shelf is still updating. Please refresh the page and try again shortly.')
-      }
-      const created = await api.addBook(nextTitle, addFormat)
-      setBooks((current) => [created, ...current])
-      setSelectedId(null)
-      setTitle('')
-      setShowRead(false)
-      setShelfQuery('')
-      setActiveLanguage('all')
-      setActiveFormat((current) => current === 'all' ? 'all' : addFormat)
-      setEditing(false)
-      setMatches([])
-      setLastAddedId(created.id)
-      setAddMessage(`Added “${nextTitle}”. Looking for its cover and details…`)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'The book could not be added.')
-    } finally {
-      setSaving(false)
-    }
+    if (!nextTitle) return
+    if (looksLikeIsbn(nextTitle) && !isbnVariants(nextTitle).length) { setAddMessage('That ISBN looks invalid. Check the digits and try again.'); return }
+    setAddMessage('')
+    setNewBook({ query: nextTitle, format: addFormat })
+  }
+
+  function finishAddBook(created: Book) {
+    setBooks((current) => [created, ...current.filter((book) => book.id !== created.id)])
+    setSelectedId(null); setTitle(''); setShowRead(false); setShelfQuery(''); setActiveLanguage('all')
+    setActiveFormat((current) => current === 'all' ? 'all' : created.format)
+    setEditing(false); setMatches([]); setNewBook(null)
+    setAddMessage(`“${created.title}” was added to your shelf.`)
+  }
+
+  function openExistingFromAdd(book: Book) {
+    setBooks((current) => current.some((item) => item.id === book.id) ? current : [book, ...current])
+    setNewBook(null); setShowRead(book.status === 'read'); setActiveFormat('all'); setActiveLanguage('all'); setShelfQuery('')
+    selectBook(book, false)
+    window.requestAnimationFrame(() => shelfRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
   async function findDetails(query = matchQuery) {
@@ -827,15 +803,14 @@ export default function App() {
         <p className="hero-label">{showRead ? 'A LITTLE COLLECTION OF FINISHED STORIES' : 'A PERSONAL COLLECTION OF STORIES TO COME'}</p>
         <h1 id="page-title">{showRead ? 'Read Shelf' : 'TBR Shelf'}</h1>
         <p className="hero-script">{showRead ? 'stories that stayed with you' : 'for the books you can’t wait to read'}</p>
-        {canEdit && <form onSubmit={addBook} className="quick-add">
+        {canEdit && <form onSubmit={beginAddBook} className="quick-add">
           <span aria-hidden="true" className="add-plus">+</span>
           <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Title, author, ISBN" aria-label="Book title, author and ISBN to add" maxLength={300} />
           <select value={addFormat} onChange={(event) => setAddFormat(event.target.value as BookFormat)} aria-label="Format for the new book">
             {formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}
           </select>
-          <button type="submit" disabled={!title.trim() || saving}>{saving ? 'Adding…' : 'Add'}</button>
+          <button type="submit" disabled={!title.trim()}>Add</button>
         </form>}
-        {canEdit && duplicate && <div className="duplicate-notice" role="alert"><p>“{duplicate.title}” is already on your {formats.find((format) => format.id === duplicate.format)?.label} shelf. Would you like another copy?</p><button type="button" className="text-button" onClick={() => { setDuplicate(null); setShowRead(duplicate.status === 'read'); setActiveFormat('all'); setActiveLanguage('all'); setShelfQuery(''); selectBook(duplicate, false); window.requestAnimationFrame(() => shelfRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }}>Open existing book</button><button type="button" className="primary-button" onClick={() => void addBook(undefined, true)}>Add another copy</button><button type="button" className="text-button" onClick={() => setDuplicate(null)}>Cancel</button></div>}
         {addMessage && <p className="add-status" role="status">{addMessage}</p>}
       </section>
 
@@ -865,9 +840,8 @@ export default function App() {
 
         <section ref={shelfRef} className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
-            visibleFormatGroups.map((group) => <section key={group.id} className="format-section" aria-labelledby={`format-${group.id}`}>
-              <h2 id={`format-${group.id}`} className="format-heading">{group.label}</h2>
-              {activeLanguage !== 'all' && <h3 className="language-heading">{languageOptions.find((option) => option.id === activeLanguage)?.label}</h3>}
+            visibleFormatGroups.map((group) => <section key={group.id} className="format-section" aria-label={`${group.label} books`}>
+              {activeLanguage !== 'all' && <h2 className="language-heading">{languageOptions.find((option) => option.id === activeLanguage)?.label}</h2>}
               {activeLanguage === 'unknown' && canEdit && <details className="language-organizer">
                 <summary>Set languages for these books</summary>
                 <p>Choose a language to move each book onto its shelf.</p>
@@ -950,6 +924,7 @@ export default function App() {
           </>}
         </div>
       </section>}
+      {canEdit && newBook && <Suspense fallback={<p role="status">Opening book details…</p>}><NewBookModal key={`${newBook.query}:${newBook.format}`} initialQuery={newBook.query} initialFormat={newBook.format} onClose={() => setNewBook(null)} onSaved={finishAddBook} onOpenExisting={openExistingFromAdd} /></Suspense>}
       {canEdit && <Suspense fallback={null}><Backup onChanged={() => refreshShelfRef.current()} /></Suspense>}
       <footer className="page-footer"><span>✳</span> a little shelf, just for you <span>✳</span></footer>
     </main>

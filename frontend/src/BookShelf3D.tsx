@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
 import { paletteForColor } from './spineColor'
-import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRowsWithGapDecorations, planShelfDecorations, planStackDecorations, shelfBookLayout, shelfDecorationPlacement, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRows, planForegroundDecorations, planShelfDecorations, planStackDecorations, pyramidStack, shelfBookLayout, shelfDecorationPlacement, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
@@ -208,7 +208,7 @@ function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: B
     '--stack-thickness': `${thickness}px`,
     '--stack-width': `${width}px`,
     '--stack-title-size': `${horizontalTitleSize(book.title, compact)}px`,
-    alignSelf: (['flex-start', 'center', 'flex-end'] as const)[numberFor(`align-stack:${book.id}`) % 3],
+    alignSelf: 'center',
   } as CSSProperties
   return <button ref={buttonRef} type="button" className="stack-book" style={style} onClick={onSelect}
     aria-label={`${book.title}${book.authors.length ? ` by ${book.authors.join(', ')}` : ''}`}
@@ -234,9 +234,15 @@ function ornamentWidth(name: string, compact: boolean) {
   if (name === 'mushrooms') return compact ? 116 : 138
   if (name === 'caterpillar') return compact ? 110 : 130
   if (name === 'ladybug') return compact ? 72 : 86
-  if (name === 'yarn') return compact ? 95 : 115
+  if (name === 'yarn') return compact ? 130 : 155
   if (name === 'die' || name === 'bird-stamp') return compact ? 90 : 110
   return compact ? 100 : 120
+}
+
+function ShelfForegroundOrnament({ name, compact, lazy }: { name: string; compact: boolean; lazy: boolean }) {
+  return <span className={`shelf-foreground-ornament shelf-foreground-ornament--${name}`} style={{ width: ornamentWidth(name, compact) }} aria-hidden="true">
+    <img src={`/trinkets/${name}.png`} alt="" loading={lazy ? 'lazy' : 'eager'} />
+  </span>
 }
 
 function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonly string[]; width: number; onStack: boolean; lazy: boolean }) {
@@ -354,7 +360,8 @@ export default function BookShelf3D({ books, selectedId, details, expandedSynops
     if (group.length > 1) {
       const widths = horizontalStackBookWidths(group, compact).map((width) => Math.min(availableWidth, width))
       const thicknesses = group.map((book, index) => Math.max(horizontalBookHeight(book.page_count, compact, book.id), layouts[bookIndex + index].spineWidth))
-      units.push({ kind: 'stack', books: group, widths, thicknesses, width: Math.max(...widths) })
+      const ordered = pyramidStack(group, widths, thicknesses)
+      units.push({ kind: 'stack', books: ordered.map((item) => item.book), widths: ordered.map((item) => item.width), thicknesses: ordered.map((item) => item.thickness), width: Math.max(...widths) })
       bookIndex += group.length
       continue
     }
@@ -373,16 +380,28 @@ export default function BookShelf3D({ books, selectedId, details, expandedSynops
       : 8 + leanAllowance(previous) + leanAllowance(unit)
   }
   const entries = units.map((unit, index) => ({ value: unit, width: unit.width, gapBefore: gapBetween(units[index - 1], unit, true) }))
-  const smallOptions = ornamentNames.filter((name) => smallOrnaments.has(name)).map((name) => ({ name, width: ornamentWidth(name, compact) }))
-  const { rows, decorations: gapDecorations } = packShelfRowsWithGapDecorations(entries, availableWidth, books.length, smallOptions, decorationSeed)
-  const decorationRows = rows.map((row, index) => ({
-    bookCount: gapDecorations[index] ? 0 : row.items.reduce((count, { value }) => count + (value.kind === 'stack' ? value.books.length : 1), 0),
+  const rows = packShelfRows(entries, availableWidth, 0)
+  const decorationRows = rows.map((row) => ({
+    bookCount: row.items.reduce((count, { value }) => count + (value.kind === 'stack' ? value.books.length : 1), 0),
     usedWidth: row.items.reduce((width, item) => width + item.width + item.gapBefore, 0),
     stackIndices: row.items.flatMap(({ value }, index) => value.kind === 'stack' ? [index] : []),
   }))
   const decorationOptions = ornamentNames.filter((name) => !smallOrnaments.has(name)).map((name) => ({ name, width: ornamentWidth(name, compact), canStack: ornamentsCanGoOnStack([name]) }))
   const decorations = planShelfDecorations(decorationRows, availableWidth, decorationOptions, decorationSeed)
-  const reservedNames = [...gapDecorations.flatMap((item) => item ? [item.name] : []), ...decorations.flatMap((item) => item ? [item.name] : [])]
+  const kettle = decorationOptions.find((item) => item.name === 'kettle')
+  if (books.length >= 4 && kettle) {
+    const roomiest = decorationRows.map((row, index) => ({ index, spare: availableWidth - row.usedWidth, row }))
+      .filter(({ row, spare }) => row.bookCount >= 2 && spare >= kettle.width).sort((a, b) => b.spare - a.spare)[0]
+    if (roomiest) {
+      decorations.forEach((item, index) => { if (item?.name === 'kettle') decorations[index] = null })
+      decorations[roomiest.index] = { name: 'kettle', width: kettle.width, stackIndex: null }
+    } else if (!decorations.some((item) => item?.name === 'kettle')) {
+      const stackRow = decorationRows.findIndex((row) => row.stackIndices.length > 0)
+      if (stackRow >= 0) decorations[stackRow] = { name: 'kettle', width: kettle.width, stackIndex: decorationRows[stackRow].stackIndices[0] }
+    }
+  }
+  const foreground = planForegroundDecorations(rows.map((row) => ({ uprightIndices: row.items.flatMap(({ value }, index) => value.kind === 'book' ? [index] : []) })), books.length, ornamentNames.filter((name) => smallOrnaments.has(name)), decorationSeed)
+  const reservedNames = [...foreground.flatMap((item) => item ? [item.name] : []), ...decorations.flatMap((item) => item ? [item.name] : [])]
   const stackRows = decorationRows.map((row, index) => ({ stackIndices: row.stackIndices.filter((stackIndex) => decorations[index]?.stackIndex !== stackIndex) }))
   const stackOptions = ornamentNames.map((name) => ({ name, width: ornamentWidth(name, compact), canStack: ornamentsCanGoOnStack([name]) }))
   const stackDecorations = planStackDecorations(stackRows, books.length, stackOptions, reservedNames, decorationSeed)
@@ -391,8 +410,8 @@ export default function BookShelf3D({ books, selectedId, details, expandedSynops
   return (
     <div ref={shelvesRef} className="shelf-rows" aria-label="Books on your shelf">
       {rows.map((row, rowIndex) => {
-        const gapOrnament = gapDecorations[rowIndex]
-        const ornament = gapOrnament ? { ...gapOrnament, stackIndex: null } : decorations[rowIndex]
+        const ornament = decorations[rowIndex]
+        const frontOrnament = foreground[rowIndex]
         const first = row.items[0].value
         const rowKey = first.kind === 'book' ? first.book.id : first.books[0].id
         const placement = shelfDecorationPlacement(`${decorationSeed}:${rowKey}`, row.items.length, [], -1)
@@ -413,8 +432,7 @@ export default function BookShelf3D({ books, selectedId, details, expandedSynops
         const items = displayUnits.map(({ unit, baseIndex }, index) => {
           const previous = displayUnits[index - 1]
           const spacing = gapBetween(previous?.unit, unit, false)
-          const afterGapOrnament = gapOrnament && baseIndex === gapOrnament.insertAt && previous?.baseIndex !== baseIndex
-          const gapBefore = afterGapOrnament ? Math.floor(spacing / 2) : spacing
+          const gapBefore = spacing
           const isFirstStack = displayUnits.findIndex((item) => item.baseIndex === baseIndex && item.unit.kind === 'stack') === index
           const stackOrnament = isFirstStack ? stackDecorations[rowIndex].find((item) => item.stackIndex === baseIndex) : undefined
           return unit.kind === 'stack'
@@ -425,18 +443,18 @@ export default function BookShelf3D({ books, selectedId, details, expandedSynops
             </div>
           : <div className="shelf-book-group" key={unit.book.id} style={{ width: unit.width, marginLeft: gapBefore }}>
               <ShelfBook book={unit.book} layout={unit.layout} compact={compact} titleWidth={titleWidths[unit.book.id] ?? 0} selected={unit.selected} reducedMotion={reducedMotion} onSelect={() => onSelect(unit.book)} onSettled={finishMoving} onTitleWidth={updateTitleWidth} />
+              {frontOrnament && frontOrnament.itemIndex === baseIndex && !scrollable && <ShelfForegroundOrnament name={frontOrnament.name} compact={compact} lazy={rowIndex > 1} />}
               {unit.selected && details && <InlineDetails width={unit.detailsWidth}>{details}</InlineDetails>}
             </div>
         })
         if (ornament && ornament.stackIndex === null) {
-          const insertAt = gapOrnament?.insertAt ?? placement.insertAt
+          const insertAt = ornament.name === 'kettle' ? row.items.length : placement.insertAt
           const position = displayUnits.findIndex(({ baseIndex }) => baseIndex >= insertAt)
-          const spacing = gapOrnament && position > 0 ? gapBetween(displayUnits[position - 1].unit, displayUnits[position].unit, false) : 0
-          items.splice(position < 0 ? items.length : position, 0, <div key="ornament" style={{ marginLeft: Math.ceil(spacing / 2) }}>{decoration(ornament.width, false)}</div>)
+          items.splice(position < 0 ? items.length : position, 0, <div key="ornament">{decoration(ornament.width, false)}</div>)
         }
         return <Fragment key={rowKey}><div className={`shelf-row${scrollable ? ' shelf-row--scrollable' : ''}`}>
           <div className="shelf-row-viewport" role={scrollable ? 'region' : undefined} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? 'Scroll to see the open book and its shelf' : undefined}>
-            <div className="shelf-row-content" style={{ justifyContent: placement.alignment }}>
+            <div className="shelf-row-content" style={{ justifyContent: 'flex-start' }}>
               {items}
             </div>
           </div>

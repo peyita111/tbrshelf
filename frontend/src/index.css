@@ -119,8 +119,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 
 .shelf-stage { min-height: 420px; outline: 0; }
 .format-section { padding-top: 20px; }
-.format-section + .format-section { padding-top: 52px; }
-.format-heading { margin: 0; border-bottom: 1px solid #e1d9cf; padding: 0 0 7px; color: #6f3d47; font-family: "Lovers in New York", Georgia, serif; font-size: clamp(28px, 3vw, 38px); font-weight: 400; line-height: 1.5; }
+.format-section + .format-section { padding-top: 22px; }
 .language-heading { margin: 4px 0 0; color: #9a7f70; font-family: "Wisteria Tale", Georgia, serif; font-size: 24px; font-weight: 400; line-height: 1.5; }
 .language-organizer { margin-top: 9px; color: #89796d; font-size: 13px; }
 .language-organizer summary { width: fit-content; color: var(--wine); cursor: pointer; }
@@ -182,6 +181,11 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-ornament--on-stack img.shelf-ornament--plant-spotted { max-height: 135px; }
 .shelf-ornament--on-stack img.shelf-ornament--hummingbird-vase { max-height: 125px; }
 .shelf-ornament--on-stack img.shelf-ornament--kettle { max-height: 64px; }
+.shelf-foreground-ornament { position: absolute; z-index: 4; bottom: 0; left: 50%; display: flex; height: 145px; align-items: flex-end; justify-content: center; transform: translateX(-50%); pointer-events: none; }
+.shelf-foreground-ornament img { display: block; max-width: 100%; max-height: 90px; object-fit: contain; filter: drop-shadow(1px 2px 1px #6f514024); }
+.shelf-foreground-ornament--yarn img { max-height: 125px; }
+.shelf-foreground-ornament--ladybug img { max-height: 58px; }
+.shelf-foreground-ornament--caterpillar img { max-height: 64px; }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; animation: shelf-details-in .24s ease .25s both; }
 @keyframes shelf-details-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 6px 8px 8px; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
@@ -380,7 +384,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-tools-right { justify-content: space-between; width: 100%; gap: 8px 12px; margin-left: 0; }
   .sort-menu-panel { right: auto; left: 0; max-width: calc(100vw - 36px); }
   .format-section { padding-top: 16px; }
-  .format-section + .format-section { padding-top: 38px; }
+  .format-section + .format-section { padding-top: 18px; }
   .shelf-stage { min-height: 250px; }
   .shelf-row { min-height: 240px; padding: 16px 14px 10px; }
   .shelf-row-content { padding: 0 8px; }
@@ -469,6 +473,45 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .recommendation-reason, .mood-evidence { color: #89796d; font-size: 13px; line-height: 1.5; }
 .add-status { color: #786b61; font-size: 14px; text-align: center; }
 .isbn-retry { width: fit-content; font-size: 12px; }
+
+.new-book-modal { position: fixed; inset: 0; width: min(780px, calc(100vw - 32px)); max-width: none; max-height: min(90dvh, 900px); overflow-y: auto; scroll-padding-bottom: 100px; margin: auto; border: 1px solid #cbbbab; background: #f8f5ef; color: var(--ink); padding: 27px 30px 24px; box-shadow: 0 22px 70px #30201d40; }
+.new-book-modal::backdrop { background: #31252abc; }
+.new-book-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+.new-book-header .detail-script { margin: 0 0 14px; font-size: 23px; line-height: 1.5; }
+.new-book-header h2 { margin: 0 0 15px; font-family: "Lovers in New York", Georgia, serif; font-size: 36px; font-weight: 400; line-height: 1.5; }
+.new-book-search { display: flex; align-items: end; gap: 12px; border-bottom: 1px solid var(--line); padding-bottom: 15px; }
+.new-book-search label, .new-book-fields label, .new-book-synopsis { display: grid; gap: 5px; color: #7c6b5c; font-size: 13px; text-align: left; }
+.new-book-search label { flex: 1; }
+.new-book-search input, .new-book-fields input, .new-book-fields select, .new-book-synopsis textarea { width: 100%; min-width: 0; border: 1px solid #d6c9bc; border-radius: 0; background: #fffdfa; padding: 9px 10px; color: var(--ink); font-size: 15px; }
+.new-book-search button { flex: 0 0 auto; padding-bottom: 10px; }
+.new-book-status { min-height: 1em; margin: 12px 0; color: #8c7d6f; font-size: 13px; line-height: 1.4; }
+.new-book-matches { margin: 0 0 16px; font-size: 13px; }
+.new-book-matches summary { width: fit-content; color: var(--wine); cursor: pointer; }
+.new-book-matches > div { display: grid; max-height: 210px; overflow: auto; margin-top: 8px; border-top: 1px solid var(--line); }
+.new-book-match { display: flex; min-width: 0; align-items: center; gap: 10px; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 8px 4px; text-align: left; }
+.new-book-match:hover, .new-book-match.selected { background: #eee7df; }
+.new-book-match img { width: 36px; height: 48px; object-fit: contain; }
+.new-book-match span { display: grid; min-width: 0; gap: 3px; }
+.new-book-match small { color: #89796d; }
+.new-book-layout { display: grid; grid-template-columns: 135px minmax(0, 1fr); gap: 22px; align-items: start; }
+.new-book-cover { display: flex; min-height: 190px; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: #a18e7d; text-align: center; }
+.new-book-cover img { display: block; width: 100%; max-height: 200px; object-fit: contain; box-shadow: 0 6px 15px #40261f1c; }
+.new-book-cover > span { display: grid; width: 100%; min-height: 160px; place-items: center; border: 1px solid #d6c9bc; color: var(--wine); font-size: 32px; }
+.new-book-cover small { font-size: 12px; }
+.new-book-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 13px; }
+.new-book-wide { grid-column: 1 / -1; }
+.new-book-synopsis { margin-top: 15px; }
+.new-book-synopsis textarea { resize: vertical; line-height: 1.5; }
+.new-book-actions { position: sticky; bottom: -24px; z-index: 2; display: flex; align-items: center; gap: 18px; margin-top: 18px; border-top: 1px solid var(--line); background: #f8f5ef; padding: 12px 0; }
+
+@media (max-width: 600px) {
+  .new-book-modal { width: calc(100vw - 20px); max-height: 92dvh; padding: 20px 18px 18px; }
+  .new-book-layout { grid-template-columns: 1fr; gap: 13px; }
+  .new-book-cover { min-height: 0; flex-direction: row; justify-content: flex-start; gap: 12px; }
+  .new-book-cover > span { width: 54px; min-height: 74px; }
+  .new-book-cover img { width: 54px; max-height: 80px; }
+  .new-book-actions { bottom: -18px; }
+}
 
 @media (max-width: 600px) {
   .shelf-inline-details .synopsis--expanded-mobile, .shelf-inline-details .synopsis-toggle--expanded-mobile { display: none; }
