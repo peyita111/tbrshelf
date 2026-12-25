@@ -110,6 +110,7 @@ export default function App() {
   const [languageLookupError, setLanguageLookupError] = useState('')
   const [languageReady, setLanguageReady] = useState(false)
   const [languageQueueVersion, setLanguageQueueVersion] = useState(0)
+  const [savingLanguages, setSavingLanguages] = useState<Set<string>>(() => new Set())
   const attemptedDescriptions = useRef(new Set<string>())
   const activeDescriptionLookups = useRef(new Set<string>())
   const startedEnrichments = useRef(new Set<string>())
@@ -591,6 +592,22 @@ export default function App() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Status could not be saved.') }
   }
 
+  async function assignLanguage(book: Book, language: BookLanguage) {
+    if (savingLanguages.has(book.id)) return
+    setSavingLanguages((current) => new Set(current).add(book.id))
+    try {
+      mergeBook(await api.updateBook(book.id, { language }, book.updated_at))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'The language could not be saved.')
+    } finally {
+      setSavingLanguages((current) => {
+        const next = new Set(current)
+        next.delete(book.id)
+        return next
+      })
+    }
+  }
+
   async function moveToFormat(format: BookFormat) {
     const book = selectedBook
     if (!book || book.format !== 'undecided' || format === 'undecided' || movingFormat) return
@@ -767,7 +784,17 @@ export default function App() {
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
             visibleLanguageGroups.map((group) => <section key={group.id} className="language-section" aria-labelledby={`language-${group.id}`}>
               <h2 id={`language-${group.id}`} className="language-heading">{group.label}</h2>
-              {group.id === 'unknown' && canEdit && <p className="language-help">Open a book and choose its language in Edit details.</p>}
+              {group.id === 'unknown' && canEdit && <details className="language-organizer">
+                <summary>Set languages for these books</summary>
+                <p>Choose a language to move each book onto its shelf.</p>
+                <div className="language-organizer-list">{group.books.map((book) => <label key={book.id}>
+                  <span>{book.title}</span>
+                  <select aria-label={`Set language for ${book.title}`} value="" disabled={!languageReady || editing || savingLanguages.has(book.id)} onChange={(event) => void assignLanguage(book, event.target.value as BookLanguage)}>
+                    <option value="" disabled>{savingLanguages.has(book.id) ? 'Saving…' : 'Choose language'}</option>
+                    {languageOptions.filter((option) => option.id !== 'unknown').map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </select>
+                </label>)}</div>
+              </details>}
               {viewMode === 'shelf' ? <BookShelf3D books={group.books} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} /> :
                 <div className="book-list-view">{group.books.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>}
             </section>)
