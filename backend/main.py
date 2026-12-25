@@ -534,6 +534,8 @@ def cover_for_color(book_id: str):
                             and bool(re.fullmatch(r"/ingram/[0-9Xx-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
                         or (parsed.hostname == "d28hgpri8am2if.cloudfront.net"
                             and bool(re.fullmatch(r"/book_images/onix/cvr(\d{13})/[A-Za-z0-9_-]+-\1_(?:hr|th)\.jpg", parsed.path, re.IGNORECASE)))
+                        or (parsed.hostname == "oceano.mx"
+                            and bool(re.fullmatch(r"/img/obra/(?:media|ficha)/\d+\.jpg", parsed.path, re.IGNORECASE)))
                         or (parsed.hostname == "assets.literal.club"
                             and re.fullmatch(r"/(?:cover/\d+|\d+|production/covers/useruploads)/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
         allowed = (parsed.scheme == "https" and parsed.port in (None, 443)

@@ -426,10 +426,10 @@ class AutomaticLookupTests(unittest.TestCase):
         response.read.return_value = b'jpeg'
         opener = MagicMock()
         opener.open.return_value = response
-        for url in ['https://images-us.bookshop.org/ingram/9781684818815.jpg?width=600', 'https://assets.literal.club/production/covers/useruploads/abc123.jpeg', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/turbulence-9781508287087_hr.jpg']:
+        for url in ['https://images-us.bookshop.org/ingram/9781684818815.jpg?width=600', 'https://assets.literal.club/production/covers/useruploads/abc123.jpeg', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/turbulence-9781508287087_hr.jpg', 'https://oceano.mx/img/obra/media/27877.jpg']:
             with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), patch.object(main, 'build_opener', return_value=opener):
                 self.assertEqual(main.cover_for_color('book').body, b'jpeg')
-        for url in ['https://images-us.bookshop.org.evil.test/ingram/1.jpg', 'https://images-us.bookshop.org/private/secret', 'https://assets.literal.club/other/private', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/other-9781508287088_hr.jpg']:
+        for url in ['https://images-us.bookshop.org.evil.test/ingram/1.jpg', 'https://images-us.bookshop.org/private/secret', 'https://assets.literal.club/other/private', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/other-9781508287088_hr.jpg', 'https://oceano.mx/other/private.jpg']:
             with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), self.assertRaises(HTTPException):
                 main.cover_for_color('book')
 
