@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
 import { paletteForColor } from './spineColor'
-import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRowsWithGapDecorations, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalStackBookWidths, horizontalTitleSize, numberFor, ornamentsCanGoOnStack, packShelfRowsWithGapDecorations, planShelfDecorations, planStackDecorations, shelfBookLayout, shelfDecorationPlacement, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForTitle } from './shelfLayout'
 import type { ShelfBookLayout, ShelfMotion } from './shelfLayout'
 import type { Book } from './types'
 
@@ -370,6 +370,10 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
   }))
   const decorationOptions = ornamentNames.filter((name) => !smallOrnaments.has(name)).map((name) => ({ name, width: ornamentWidth(name, compact), canStack: ornamentsCanGoOnStack([name]) }))
   const decorations = planShelfDecorations(decorationRows, availableWidth, decorationOptions, decorationSeed)
+  const reservedNames = [...gapDecorations.flatMap((item) => item ? [item.name] : []), ...decorations.flatMap((item) => item ? [item.name] : [])]
+  const stackRows = decorationRows.map((row, index) => ({ stackIndices: row.stackIndices.filter((stackIndex) => decorations[index]?.stackIndex !== stackIndex) }))
+  const stackOptions = ornamentNames.map((name) => ({ name, width: ornamentWidth(name, compact), canStack: ornamentsCanGoOnStack([name]) }))
+  const stackDecorations = planStackDecorations(stackRows, books.length, stackOptions, reservedNames, decorationSeed)
   const openIds = new Set(books.filter((book) => book.id === selectedId || isMoving(book.id)).map((book) => book.id))
 
   return (
@@ -394,9 +398,11 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
           const spacing = gapBetween(previous?.unit, unit, false)
           const afterGapOrnament = gapOrnament && baseIndex === gapOrnament.insertAt && previous?.baseIndex !== baseIndex
           const gapBefore = afterGapOrnament ? Math.floor(spacing / 2) : spacing
+          const stackOrnament = stackDecorations[rowIndex].find((item) => item.stackIndex === baseIndex)
           return unit.kind === 'stack'
           ? <div className="shelf-stack" key={unit.books[0].id} style={{ width: unit.width, marginLeft: gapBefore }}>
               {ornament?.stackIndex === baseIndex && decoration(unit.width, true)}
+              {stackOrnament && <ShelfOrnament ornaments={[stackOrnament.name]} width={unit.width} onStack lazy={rowIndex > 1} />}
               {unit.books.map((book, index) => <HorizontalBook key={book.id} book={book} compact={compact} width={unit.widths[index]} thickness={unit.thicknesses[index]} onSelect={() => onSelect(book)} />)}
             </div>
           : <div className="shelf-book-group" key={unit.book.id} style={{ width: unit.width, marginLeft: gapBefore }}>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, packShelfRowsWithGapDecorations, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, packShelfRowsWithGapDecorations, planShelfDecorations, planStackDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -100,6 +100,33 @@ test('trinkets need enough books and only use available shelf or stack space', (
   const appeared = new Set(variations.flat().flatMap((plan) => plan ? [plan.name] : []))
   assert.ok(appeared.has('candle-arch'))
   assert.ok(appeared.has('plant-spotted'))
+})
+
+test('extra trinkets decorate several stacks without reusing the gap decorations', () => {
+  const options = [
+    { name: 'apple', width: 90, canStack: true },
+    { name: 'star', width: 90, canStack: true },
+    { name: 'mushrooms', width: 110, canStack: true },
+    { name: 'yarn', width: 95, canStack: true },
+    { name: 'orchid', width: 150, canStack: true },
+    { name: 'vase', width: 140, canStack: true },
+    { name: 'candle', width: 95, canStack: false },
+    { name: 'greyhound', width: 150, canStack: false },
+  ]
+  const rows = [{ stackIndices: [1, 3] }, { stackIndices: [] }, { stackIndices: [0] }, { stackIndices: [2] }]
+  const plans = planStackDecorations(rows, 16, options, ['apple'], 'my shelf')
+  assert.deepEqual(plans, planStackDecorations(rows, 16, options, ['apple'], 'my shelf'))
+  assert.equal(plans.flat().length, 4)
+  assert.equal(plans[1].length, 0)
+  const names = plans.flat().map((plan) => plan.name)
+  assert.equal(new Set(names).size, names.length)
+  assert.ok(!names.includes('apple') && !names.includes('candle') && !names.includes('greyhound'))
+  plans.forEach((row, index) => {
+    assert.equal(new Set(row.map((plan) => plan.stackIndex)).size, row.length)
+    row.forEach((plan) => assert.ok(rows[index].stackIndices.includes(plan.stackIndex)))
+  })
+  assert.ok(planStackDecorations(rows, 3, options, [], 'few').every((row) => row.length === 0))
+  assert.ok(new Set(Array.from({ length: 20 }, (_, index) => JSON.stringify(planStackDecorations(rows, 16, options, ['apple'], `shelf-${index}`)))).size > 1)
 })
 
 test('small trinkets reserve space between books without losing or reordering them', () => {

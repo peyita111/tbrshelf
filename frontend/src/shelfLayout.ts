@@ -91,6 +91,24 @@ export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth:
   return plans
 }
 
+export type ShelfStackDecoration = { name: string; stackIndex: number }
+
+/** Decorate a varied selection of stacks as well as the gaps between books. */
+export function planStackDecorations(
+  rows: readonly { stackIndices: readonly number[] }[], bookCount: number,
+  options: readonly ShelfDecorationOption[], reservedNames: readonly string[], seed: string,
+): ShelfStackDecoration[][] {
+  const plans: ShelfStackDecoration[][] = rows.map(() => [])
+  if (bookCount < 4) return plans
+  const positions = rows.flatMap((row, rowIndex) => row.stackIndices.map((stackIndex) => ({ rowIndex, stackIndex })))
+  const reserved = new Set(reservedNames)
+  const available = shuffledForShelf(options.filter((option) => option.canStack && !reserved.has(option.name)), `${seed}:stack-options`)
+  const budget = Math.min(Math.floor(bookCount / 3), Math.ceil(positions.length * .8), available.length)
+  const chosen = shuffledForShelf(positions, `${seed}:stack-positions`).slice(0, budget)
+  chosen.forEach(({ rowIndex, stackIndex }, index) => plans[rowIndex].push({ name: available[index].name, stackIndex }))
+  return plans
+}
+
 export function shelfDecorationPlacement(rowKey: string, itemCount: number, stackIndices: number[], stackRowOrder: number) {
   const seed = numberFor(`decoration:${rowKey}`)
   // Include both kinds of placement when several shelves contain stacks.
