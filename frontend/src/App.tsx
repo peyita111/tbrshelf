@@ -5,12 +5,14 @@ import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import CoverColorPicker from './CoverColorPicker'
 import CoverPicker from './CoverPicker'
+import { groupBooksByLanguage, languageGroup, languageOptions } from './bookLanguages'
+import type { LanguageGroup } from './bookLanguages'
 import { matchesShelfSearch } from './bookSearch'
 import { isbnVariants, looksLikeIsbn } from './isbn'
 import { booksForMood, booksWithoutMoods, moodsForBooks } from './moods'
 import { chooseRandomBook } from './recommendation'
 import { shelfWrites } from './shelfSync'
-import type { Book, BookFormat, BookStatus, CatalogMatch } from './types'
+import type { Book, BookFormat, BookLanguage, BookStatus, CatalogMatch } from './types'
 
 type ShelfFilter = BookFormat | 'all'
 
@@ -59,6 +61,7 @@ export default function App() {
   const [books, setBooks] = useState<Book[]>([])
   const [catalogTitles, setCatalogTitles] = useState<Record<string, string>>({})
   const [activeFormat, setActiveFormat] = useState<ShelfFilter>('all')
+  const [activeLanguage, setActiveLanguage] = useState<LanguageGroup | 'all'>('all')
   const [addFormat, setAddFormat] = useState<BookFormat>('physical')
   const [showRead, setShowRead] = useState(false)
   const [viewMode, setViewMode] = useState<'shelf' | 'list'>('shelf')
@@ -102,10 +105,16 @@ export default function App() {
   const [editSpineColor, setEditSpineColor] = useState<string | null>(null)
   const [editSpineOnly, setEditSpineOnly] = useState(false)
   const [editFormat, setEditFormat] = useState<BookFormat>('physical')
+  const [editLanguage, setEditLanguage] = useState<LanguageGroup>('unknown')
   const [descriptionLookingId, setDescriptionLookingId] = useState<string | null>(null)
+  const [languageLookupError, setLanguageLookupError] = useState('')
+  const [languageReady, setLanguageReady] = useState(false)
+  const [languageQueueVersion, setLanguageQueueVersion] = useState(0)
   const attemptedDescriptions = useRef(new Set<string>())
   const activeDescriptionLookups = useRef(new Set<string>())
   const startedEnrichments = useRef(new Set<string>())
+  const attemptedLanguages = useRef(new Set<string>())
+  const languageRequestInFlight = useRef(false)
   const requestedCatalogTitles = useRef(new Set<string>())
   const editingRef = useRef(false)
   const refreshShelfRef = useRef<() => void>(() => {})
@@ -168,6 +177,14 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false
+    void api.health().then(({ features }) => {
+      if (!cancelled) setLanguageReady(Boolean(features?.language_sorting))
+    }).catch(() => { /* Keep language changes disabled until the API is ready. */ })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
     const updateAccess = () => {
       void api.access().then((access) => {
         if (!cancelled) {
@@ -222,19 +239,39 @@ export default function App() {
     return () => { cancelled = true; window.clearInterval(timer) }
   }, [pendingLookupIds])
 
+  useEffect(() => {
+    if (!languageReady || !canEdit || editing || selectedId || languageLookupError || languageRequestInFlight.current) return
+    const next = books.find((book) => !book.language_checked_at && book.lookup_status !== 'pending' && !attemptedLanguages.current.has(book.id))
+    if (!next) return
+    languageRequestInFlight.current = true
+    attemptedLanguages.current.add(next.id)
+    void api.detectLanguage(next.id).then(mergeBook).catch((reason) => {
+      setLanguageLookupError(reason instanceof Error ? reason.message : 'Could not look up book languages right now.')
+    }).finally(() => {
+      // Keep catalog traffic gentle while the owner browses the shelf.
+      window.setTimeout(() => {
+        languageRequestInFlight.current = false
+        setLanguageQueueVersion((version) => version + 1)
+      }, 700)
+    })
+  }, [books, canEdit, editing, selectedId, languageReady, languageLookupError, languageQueueVersion])
+
   const visibleBooks = useMemo(() => {
     const matching = books.filter((book) =>
       (activeFormat === 'all' || book.format === activeFormat) &&
+      (activeLanguage === 'all' || languageGroup(book.language) === activeLanguage) &&
       (showRead ? book.status === 'read' : book.status !== 'read') &&
       matchesShelfSearch(book, shelfQuery),
     )
-    return matching.sort((a, b) => {
+    matching.sort((a, b) => {
       if (sortBy === 'title') return a.title.localeCompare(b.title)
       if (sortBy === 'author') return (a.authors[0] ?? '').localeCompare(b.authors[0] ?? '') || a.title.localeCompare(b.title)
       if (sortBy === 'year') return (b.published_date ?? '').localeCompare(a.published_date ?? '')
       return b.added_at.localeCompare(a.added_at)
     })
-  }, [books, activeFormat, showRead, shelfQuery, sortBy])
+    return groupBooksByLanguage(matching).flatMap((group) => group.books)
+  }, [books, activeFormat, activeLanguage, showRead, shelfQuery, sortBy])
+  const visibleLanguageGroups = useMemo(() => groupBooksByLanguage(visibleBooks), [visibleBooks])
   const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
   const recommendedBook = books.find((book) => book.id === recommendationId && book.status === 'to_read') ?? null
@@ -331,6 +368,7 @@ export default function App() {
     if (editing) return
     setShowRead(false)
     setActiveFormat('all')
+    setActiveLanguage('all')
     setShelfQuery('')
     selectBook(book, false)
     window.requestAnimationFrame(() => {
@@ -423,6 +461,7 @@ export default function App() {
       setTitle('')
       setShowRead(false)
       setShelfQuery('')
+      setActiveLanguage('all')
       setActiveFormat((current) => current === 'all' ? 'all' : addFormat)
       setEditing(false)
       setMatches([])
@@ -461,6 +500,7 @@ export default function App() {
     setEditGenres(book.genre_tags.join(', '))
     setEditSpineColor(book.spine_color ?? null)
     setEditFormat(book.format)
+    setEditLanguage(languageGroup(book.language))
     setEditSpineOnly(focusSpine)
     setFormError('')
     setEditing(true)
@@ -492,6 +532,7 @@ export default function App() {
         updates.genre_source = 'manual'
       }
       if (editFormat !== editingOriginal.format) updates.format = editFormat
+      if (editLanguage !== languageGroup(editingOriginal.language)) updates.language = editLanguage === 'unknown' ? null : editLanguage as BookLanguage
     }
     if (editSpineColor !== (editingOriginal.spine_color ?? null)) updates.spine_color = editSpineColor
     if (!Object.keys(updates).length) { setEditing(false); return }
@@ -615,6 +656,7 @@ export default function App() {
                 <label>Title<input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} required /></label>
                 <label>Author<input value={editAuthor} onChange={(event) => setEditAuthor(event.target.value)} placeholder="Separate authors with commas" /></label>
                 <label>Format<select value={editFormat} onChange={(event) => setEditFormat(event.target.value as BookFormat)}>{formats.map((format) => <option key={format.id} value={format.id}>{format.label}</option>)}</select></label>
+                <label>Language<select value={editLanguage} disabled={!languageReady} onChange={(event) => setEditLanguage(event.target.value as LanguageGroup)}>{languageOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
                 <label>Published<input value={editYear} onChange={(event) => setEditYear(event.target.value)} placeholder="Year or full date" /></label>
                 {editFormat === 'audiobook' ? <label>Runtime in minutes<input type="number" min="0" value={editRuntime} onChange={(event) => setEditRuntime(event.target.value)} /></label> : <label>Pages<input type="number" min="0" value={editPages} onChange={(event) => setEditPages(event.target.value)} /></label>}
                 <label>Genres<input value={editGenres} onChange={(event) => setEditGenres(event.target.value)} placeholder="Horror, mystery, psychological" /></label>
@@ -712,18 +754,24 @@ export default function App() {
         <div className="shelf-tools">
           <label className="shelf-search"><span aria-hidden="true">⌕</span><input value={shelfQuery} onChange={(event) => setShelfQuery(event.target.value)} placeholder="Search your shelf" aria-label="Search books on this shelf by title, author or ISBN" /></label>
           <div className="shelf-tools-right">
-            <label className="sort-control">Sort <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
+            <label className="sort-control language-control">Language <select aria-label="Filter books by language" value={activeLanguage} onChange={(event) => { setActiveLanguage(event.target.value as LanguageGroup | 'all'); closeBook() }}><option value="all">All languages</option>{languageOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+            <label className="sort-control">Sort <select aria-label="Sort books within each language" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
             <div className="view-toggle" role="group" aria-label="Shelf view"><button className={viewMode === 'shelf' ? 'selected' : ''} aria-pressed={viewMode === 'shelf'} onClick={() => setViewMode('shelf')}>Shelf</button><button className={viewMode === 'list' ? 'selected' : ''} aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button></div>
           </div>
         </div>
         {error && <p className="status-message" role="status">{error}<button onClick={() => setError('')} aria-label="Dismiss message">×</button></p>}
+        {canEdit && languageLookupError && <p className="language-status" role="status">{languageLookupError} <button type="button" onClick={() => { attemptedLanguages.current.clear(); setLanguageLookupError(''); setLanguageQueueVersion((version) => version + 1) }}>Try again</button></p>}
+        {languageReady && canEdit && !languageLookupError && !selectedId && books.some((book) => !book.language_checked_at && book.lookup_status !== 'pending' && !attemptedLanguages.current.has(book.id)) && <p className="language-status" role="status">Finding languages for your books…</p>}
 
         <section ref={shelfRef} className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
-            viewMode === 'shelf' ? <BookShelf3D books={visibleBooks} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} /> : (
-              <div className="book-list-view">{visibleBooks.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>
-            )
-          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : activeFormat === 'undecided' ? 'No undecided books here yet.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : activeFormat === 'undecided' ? (canEdit ? 'Choose Undecided when adding a book, or change its format in Edit details.' : 'Books without a chosen format will appear here.') : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
+            visibleLanguageGroups.map((group) => <section key={group.id} className="language-section" aria-labelledby={`language-${group.id}`}>
+              <h2 id={`language-${group.id}`} className="language-heading">{group.label}</h2>
+              {group.id === 'unknown' && canEdit && <p className="language-help">Open a book and choose its language in Edit details.</p>}
+              {viewMode === 'shelf' ? <BookShelf3D books={group.books} selectedId={selectedBook?.id ?? null} details={bookDetails} onSelect={selectBook} /> :
+                <div className="book-list-view">{group.books.map((book) => <button key={book.id} className={selectedBook?.id === book.id ? 'book-list-row selected' : 'book-list-row'} onClick={() => selectBook(book)}><span>{book.title}</span><small>{book.authors.join(', ') || 'Author to be added'}</small><small>{displayYear(book.published_date)}</small></button>)}</div>}
+            </section>)
+          ) : <div className="empty-shelf"><span>✳</span><p>{shelfQuery ? 'No books match that search.' : activeLanguage !== 'all' ? 'No books in this language yet.' : activeFormat === 'undecided' ? 'No undecided books here yet.' : showRead ? 'Finished books will find a home here.' : 'Your next read belongs here.'}</p><small>{shelfQuery ? 'Try another title or author.' : activeLanguage !== 'all' ? 'Try another language or format.' : activeFormat === 'undecided' ? (canEdit ? 'Choose Undecided when adding a book, or change its format in Edit details.' : 'Books without a chosen format will appear here.') : canEdit ? 'Add a title above to begin.' : ''}</small></div>}
         </section>
 
         {visibleBooks.length > 0 && <div className="shelf-nav"><button onClick={() => moveSelection(-1)} disabled={selectedIndex === 0} aria-label="Previous book">Previous</button><span>{selectedIndex < 0 ? 'CHOOSE A BOOK' : <>{String(selectedIndex + 1).padStart(2, '0')} <i>/</i> {String(visibleBooks.length).padStart(2, '0')}</>}</span><button onClick={() => moveSelection(1)} disabled={selectedIndex === visibleBooks.length - 1} aria-label="Next book">Next</button></div>}

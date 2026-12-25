@@ -37,7 +37,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean; cover_uploads?: boolean } }>('/api/health'),
+  health: () => request<{ ok: boolean; features?: { isbn_search?: boolean; undecided_format?: boolean; cover_uploads?: boolean; language_sorting?: boolean } }>('/api/health'),
   access: () => request<{ can_edit: boolean; auth_required: boolean }>('/api/access'),
   books: () => request<Book[]>('/api/books'),
   book: (id: string) => request<Book>(`/api/books/${id}`),
@@ -70,6 +70,7 @@ export const api = {
   fillDescription: (id: string) =>
     request<Book>(`/api/books/${id}/fill-description`, { method: 'POST' }),
   enrichBook: (id: string) => request<Book>(`/api/books/${id}/enrich`, { method: 'POST' }),
+  detectLanguage: (id: string) => request<Book>(`/api/books/${id}/detect-language`, { method: 'POST' }),
   suggestGenres: (id: string) =>
     request<Book>(`/api/books/${id}/suggest-genres`, { method: 'POST' }),
 }

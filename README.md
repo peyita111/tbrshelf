@@ -9,6 +9,7 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 - The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Enter a title and optional author (for example, `Sido Colette`), or a valid ISBN-10/ISBN-13. ISBN lookups match the identifier and use edition details when available. Shelf search accepts title, author, or ISBN.
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets; choose a book to turn it and show its details beside the cover.
+- Shelves are grouped under English, Spanish, French, other languages, and Language not set. Use the Language filter to show one group; the sort menu orders books within each group. While the owner is signed in, the app looks for matching edition languages in Open Library. Books without a confident match stay under Language not set; choose or correct their language in **Edit details**. Language changes sync to the shared shelf.
 - Choose **Undecided** when adding a book if you haven't picked a format. Its shelf filter gathers those books; open one and use **Move to…** to place it in Physical, ePub, or Audiobook. You can also change any book's format in **Edit details**.
 - Open a book and choose **More → Add a cover** or **More → Change cover** to automatically search cover editions from Literal and Open Library, upload a JPEG/PNG/WebP image, or paste an HTTPS image link. Google Books results are included when its API key is configured. Changing a cover keeps the other book details. Uploaded images are resized without cropping and appear to visitors on the shared shelf.
 - **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
@@ -60,6 +61,13 @@ The root `vercel.json` describes the Vite and FastAPI services. The hosted app u
 4. Deploy only after these settings and the import are in place. Verify anonymous users can browse but cannot add, edit, delete, fill descriptions, or trigger genre suggestions, and verify the owner can sign in and edit.
 
 The original SQLite import was a one-time snapshot. Configure the local frontend to use the hosted API as described above to work with the live online collection. For existing hosted databases, the first owner-authorized spine-color edit adds a nullable `spine_color` column if needed; no existing book fields are changed by that migration. The database role must be allowed to alter the `books` table.
+
+The first owner-authorized language lookup or edit adds nullable `language` and `language_checked_at` columns when needed. If the database role cannot add them, run this once in the Supabase SQL Editor, then try again:
+
+```sql
+ALTER TABLE public.books ADD COLUMN IF NOT EXISTS language TEXT;
+ALTER TABLE public.books ADD COLUMN IF NOT EXISTS language_checked_at TEXT;
+```
 
 If the first color save reports that it needs a database update, run this once in the Supabase SQL Editor for this project, then retry the save:
 

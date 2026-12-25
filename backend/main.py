@@ -30,6 +30,7 @@ DB_PATH = DATA_DIR / "bookshelf.sqlite3"
 load_dotenv(ROOT / ".env")
 BookFormat = Literal["physical", "audiobook", "epub", "undecided"]
 BookStatus = Literal["to_read", "reading", "read"]
+BookLanguage = Literal["en", "es", "fr", "other"]
 GenreSource = Literal["manual", "catalog", "ai"]
 
 app = FastAPI(title="TBR Shelf API", version="0.1.0")
@@ -169,6 +170,7 @@ class BookUpdate(BaseModel):
     spine_color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
     status: Optional[BookStatus] = None
     format: Optional[BookFormat] = None
+    language: Optional[BookLanguage] = None
     isbn: Optional[str] = None
     metadata_source: Optional[str] = None
     metadata_id: Optional[str] = None
@@ -230,6 +232,8 @@ def initialize_db():
                 authors TEXT NOT NULL DEFAULT '[]',
                 format TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'to_read',
+                language TEXT,
+                language_checked_at TEXT,
                 published_date TEXT,
                 page_count INTEGER,
                 runtime_minutes INTEGER,
@@ -257,6 +261,10 @@ def initialize_db():
             db.execute("ALTER TABLE books ADD COLUMN spine_image TEXT")
         if "spine_color" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN spine_color TEXT")
+        if "language" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN language TEXT")
+        if "language_checked_at" not in columns:
+            db.execute("ALTER TABLE books ADD COLUMN language_checked_at TEXT")
         if "synopsis_source" not in columns:
             db.execute("ALTER TABLE books ADD COLUMN synopsis_source TEXT")
         if "synopsis_source_url" not in columns:
@@ -296,11 +304,31 @@ def now_iso():
     return datetime.now(timezone.utc).isoformat()
 
 
+def ensure_language_columns(db):
+    """Add optional language fields only during an owner-authorized write."""
+    if not hosted_mode():
+        return
+    rows = db.execute("""SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'books'
+        AND column_name IN ('language', 'language_checked_at')""").fetchall()
+    existing = {row["column_name"] for row in rows}
+    try:
+        for column in ("language", "language_checked_at"):
+            if column not in existing:
+                db.execute(f"ALTER TABLE public.books ADD COLUMN IF NOT EXISTS {column} TEXT")
+    except Exception as error:
+        if getattr(error, "sqlstate", None) == "42501":
+            raise HTTPException(status_code=503, detail="Book languages need a one-time database update. See the project README.") from error
+        raise
+
+
 def to_book(row):
     book = dict(row)
     book["authors"] = json.loads(book["authors"] or "[]")
     book["genre_tags"] = json.loads(book["genre_tags"] or "[]")
     book.setdefault("spine_color", None)
+    book.setdefault("language", None)
+    book.setdefault("language_checked_at", None)
     return book
 
 
@@ -318,7 +346,7 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True, "cover_uploads": True}}
+    return {"ok": True, "features": {"isbn_search": True, "undecided_format": True, "cover_uploads": True, "language_sorting": True}}
 
 
 @app.get("/api/books")
@@ -471,6 +499,9 @@ def update_book(book_id: str, payload: BookUpdate):
     expected_updated_at = updates.pop("expected_updated_at", None)
     if not updates:
         raise HTTPException(status_code=400, detail="There are no changes to save.")
+    if "language" in updates:
+        # An explicit choice (including Not set) must win over an automatic lookup.
+        updates["language_checked_at"] = now_iso()
     if "synopsis" in updates:
         # A hand-edited description is no longer attributed to a catalog.
         catalog_match = updates.get("metadata_source") in ("Open Library", "Google Books", "Literal")
@@ -501,6 +532,8 @@ def update_book(book_id: str, payload: BookUpdate):
         where += " AND updated_at = ?"
         values.append(expected_updated_at)
     with connect_db() as db:
+        if "language" in updates:
+            ensure_language_columns(db)
         if "spine_color" in updates and hosted_mode():
             # Add the optional color only on the owner's first color edit. Existing books and permissions stay intact.
             color_column = db.execute("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'books' AND column_name = 'spine_color'").fetchone()
@@ -1120,6 +1153,97 @@ def google_cover_search(q: str = Query(min_length=1, max_length=250)):
 def normalized_title(value):
     folded = unicodedata.normalize("NFKD", value or "").casefold()
     return " ".join("".join(char if char.isalnum() else " " for char in folded if not unicodedata.combining(char)).split())
+
+
+def language_from_codes(values):
+    """Return one supported language, leaving ambiguous records unset."""
+    codes = {"eng": "en", "en": "en", "spa": "es", "es": "es", "fre": "fr", "fra": "fr", "fr": "fr"}
+    found = set()
+    for value in values or []:
+        if isinstance(value, dict):
+            value = value.get("key")
+        if not isinstance(value, str):
+            continue
+        code = value.rsplit("/", 1)[-1].lower()
+        if code == "mul":
+            return None
+        if code in ("und", "zxx", "unknown", ""):
+            continue
+        if code in codes:
+            found.add(codes[code])
+        elif re.fullmatch(r"[a-z]{2,3}", code):
+            found.add("other")
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def find_book_language(book):
+    """Use a matching edition's language; do not guess from the synopsis."""
+    title = normalized_title(book.get("title"))
+    isbn = normalized_isbn(book.get("isbn"))
+    if isbn:
+        try:
+            edition = fetch_json("https://openlibrary.org/isbn/" + isbn + ".json")
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            edition = {}
+        if isinstance(edition, dict) and normalized_title(edition.get("title")) == title:
+            works = {work.get("key") for work in edition.get("works") or [] if isinstance(work, dict)}
+            saved_work = book.get("metadata_id") if book.get("metadata_source") == "Open Library" else None
+            if not saved_work or not works or saved_work in works:
+                language = language_from_codes(edition.get("languages"))
+                if language:
+                    return language
+
+    authors = {normalized_title(author) for author in book.get("authors") or [] if normalized_title(author)}
+    if not title or not authors:
+        return None
+    params = {
+        "q": f"{book['title']} {book['authors'][0]}", "limit": 8,
+        "fields": "key,title,author_name,editions,editions.title,editions.language",
+    }
+    data = fetch_json("https://openlibrary.org/search.json?" + urlencode(params))
+    languages = set()
+    for work in data.get("docs", []):
+        if not isinstance(work, dict):
+            continue
+        work_authors = {normalized_title(author) for author in work.get("author_name") or [] if normalized_title(author)}
+        if not authors.intersection(work_authors):
+            continue
+        editions = work.get("editions") or {}
+        for edition in editions.get("docs", []) if isinstance(editions, dict) else []:
+            if normalized_title(edition.get("title")) != title:
+                continue
+            language = language_from_codes(edition.get("language"))
+            if language:
+                languages.add(language)
+    return next(iter(languages)) if len(languages) == 1 else None
+
+
+@app.post("/api/books/{book_id}/detect-language")
+def detect_book_language(book_id: str):
+    """Fill language once, without overwriting a concurrent user edit."""
+    with connect_db() as db:
+        ensure_language_columns(db)
+        row = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    book = to_book(row)
+    if book["language_checked_at"] or book["lookup_status"] == "pending":
+        return book
+    try:
+        language = find_book_language(book)
+    except (HTTPError, URLError, TimeoutError, ValueError, OSError, AttributeError) as error:
+        raise HTTPException(status_code=503, detail="Book languages are temporarily unavailable. Try again later.") from error
+    checked_at = now_iso()
+    with connect_db() as db:
+        db.execute("""UPDATE books SET language = ?, language_checked_at = ?, updated_at = ?
+            WHERE id = ? AND updated_at = ? AND language_checked_at IS NULL""",
+            (language, checked_at, checked_at, book_id, book["updated_at"]))
+        updated = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    return to_book(updated)
 
 
 def matching_query_authors(query, item):

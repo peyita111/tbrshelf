@@ -1,5 +1,6 @@
 export type BookFormat = 'physical' | 'audiobook' | 'epub' | 'undecided'
 export type BookStatus = 'to_read' | 'reading' | 'read'
+export type BookLanguage = 'en' | 'es' | 'fr' | 'other'
 
 export type Book = {
   id: string
@@ -7,6 +8,8 @@ export type Book = {
   authors: string[]
   format: BookFormat
   status: BookStatus
+  language: BookLanguage | null
+  language_checked_at: string | null
   published_date: string | null
   page_count: number | null
   runtime_minutes: number | null
