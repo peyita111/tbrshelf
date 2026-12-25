@@ -93,7 +93,7 @@ export default function CoverColorPicker({ book, value, onChange, compact = fals
         <label>{compact ? 'Color' : 'Choose a color'}<input type="color" aria-label="Choose a custom spine color" value={value ?? autoColor ?? '#b88b87'} onChange={(event) => onChange(event.target.value)} /></label>
         <button type="button" className="text-button" onClick={() => { onChange(null); setPoint(null) }} disabled={value === null}>{compact ? 'Automatic color' : 'Use automatic cover color'}</button>
         {actions}
-        {status !== 'ready' && <small>{status === 'loading' ? 'Loading cover…' : 'Cover sampling is unavailable.'}</small>}
+        {status !== 'ready' && <small>{status === 'loading' ? 'Loading cover…' : 'This image cannot be sampled. You can choose a color here, or upload the cover.'}</small>}
         <small>{value ? `Selected ${value.toUpperCase()}` : autoColor ? 'Using the cover color' : 'Using an automatic shelf color'}</small>
       </div>
     </div>

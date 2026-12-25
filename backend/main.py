@@ -532,6 +532,8 @@ def cover_for_color(book_id: str):
         trusted_path = ((parsed.hostname == "books.google.com" and parsed.path == "/books/content")
                         or (parsed.hostname == "images-us.bookshop.org"
                             and bool(re.fullmatch(r"/ingram/[0-9Xx-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
+                        or (parsed.hostname == "d28hgpri8am2if.cloudfront.net"
+                            and bool(re.fullmatch(r"/book_images/onix/cvr(\d{13})/[A-Za-z0-9_-]+-\1_(?:hr|th)\.jpg", parsed.path, re.IGNORECASE)))
                         or (parsed.hostname == "assets.literal.club"
                             and re.fullmatch(r"/(?:cover/\d+|\d+|production/covers/useruploads)/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
         allowed = (parsed.scheme == "https" and parsed.port in (None, 443)
@@ -548,6 +550,10 @@ def cover_for_color(book_id: str):
             content = response.read(4_000_001)
     except (HTTPError, URLError, TimeoutError, OSError) as error:
         raise HTTPException(status_code=502, detail="The cover could not be loaded.") from error
+    if media_type not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+        # Some publisher-hosted covers omit Content-Type. Verify their bytes
+        # rather than accepting an arbitrary response as an image.
+        media_type = image_content_type(content)
     if media_type not in ("image/jpeg", "image/png", "image/webp", "image/gif") or not content or len(content) > 4_000_000:
         raise HTTPException(status_code=502, detail="The cover could not be loaded.")
     return Response(content, media_type=media_type, headers={"Cache-Control": "private, max-age=86400"})

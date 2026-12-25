@@ -426,12 +426,17 @@ class AutomaticLookupTests(unittest.TestCase):
         response.read.return_value = b'jpeg'
         opener = MagicMock()
         opener.open.return_value = response
-        for url in ['https://images-us.bookshop.org/ingram/9781684818815.jpg?width=600', 'https://assets.literal.club/production/covers/useruploads/abc123.jpeg']:
+        for url in ['https://images-us.bookshop.org/ingram/9781684818815.jpg?width=600', 'https://assets.literal.club/production/covers/useruploads/abc123.jpeg', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/turbulence-9781508287087_hr.jpg']:
             with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), patch.object(main, 'build_opener', return_value=opener):
                 self.assertEqual(main.cover_for_color('book').body, b'jpeg')
-        for url in ['https://images-us.bookshop.org.evil.test/ingram/1.jpg', 'https://images-us.bookshop.org/private/secret', 'https://assets.literal.club/other/private']:
+        for url in ['https://images-us.bookshop.org.evil.test/ingram/1.jpg', 'https://images-us.bookshop.org/private/secret', 'https://assets.literal.club/other/private', 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/other-9781508287088_hr.jpg']:
             with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), self.assertRaises(HTTPException):
                 main.cover_for_color('book')
+
+        with patch.object(main, 'get_book', return_value={'cover_url': 'https://d28hgpri8am2if.cloudfront.net/book_images/onix/cvr9781508287087/turbulence-9781508287087_hr.jpg'}), patch.object(main, 'build_opener', return_value=opener):
+            response.headers.get_content_type.return_value = 'text/plain'
+            response.read.return_value = b'\xff\xd8\xffexample'
+            self.assertEqual(main.cover_for_color('book').media_type, 'image/jpeg')
 
     def test_spine_color_saves_resets_and_does_not_interrupt_lookup(self):
         book, tasks = self.add_book()
