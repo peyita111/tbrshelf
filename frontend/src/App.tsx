@@ -123,6 +123,7 @@ export default function App() {
   const detailsRef = useRef<HTMLElement>(null)
   const coverPickerRef = useRef<HTMLDivElement>(null)
   const moreActionsRef = useRef<HTMLDetailsElement>(null)
+  const sortMenuRef = useRef<HTMLDetailsElement>(null)
   const recommendationRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => { editingRef.current = editing }, [editing])
@@ -175,6 +176,15 @@ export default function App() {
   useEffect(() => {
     if (!editing) refreshShelfRef.current()
   }, [editing])
+
+  useEffect(() => {
+    const closeSortMenu = (event: PointerEvent) => {
+      const menu = sortMenuRef.current
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false
+    }
+    document.addEventListener('pointerdown', closeSortMenu)
+    return () => document.removeEventListener('pointerdown', closeSortMenu)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -771,8 +781,15 @@ export default function App() {
         <div className="shelf-tools">
           <label className="shelf-search"><span aria-hidden="true">⌕</span><input value={shelfQuery} onChange={(event) => setShelfQuery(event.target.value)} placeholder="Search your shelf" aria-label="Search books on this shelf by title, author or ISBN" /></label>
           <div className="shelf-tools-right">
-            <label className="sort-control language-control">Language <select aria-label="Filter books by language" value={activeLanguage} onChange={(event) => { setActiveLanguage(event.target.value as LanguageGroup | 'all'); closeBook() }}><option value="all">All languages</option>{languageOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
-            <label className="sort-control">Sort <select aria-label="Sort books within each language" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
+            <details ref={sortMenuRef} className="sort-menu" onKeyDown={(event) => {
+              if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
+            }}>
+              <summary>Sort <span>{({ recent: 'Recently added', title: 'Title', author: 'Author', year: 'Publication year' })[sortBy]}{activeLanguage !== 'all' ? ` · ${languageOptions.find((option) => option.id === activeLanguage)?.label}` : ''}</span></summary>
+              <div className="sort-menu-panel">
+                <label>Sort by <select aria-label="Sort books within each language" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
+                <label>Language <select aria-label="Filter books by language" value={activeLanguage} onChange={(event) => { setActiveLanguage(event.target.value as LanguageGroup | 'all'); closeBook() }}><option value="all">All languages</option>{languageOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+              </div>
+            </details>
             <div className="view-toggle" role="group" aria-label="Shelf view"><button className={viewMode === 'shelf' ? 'selected' : ''} aria-pressed={viewMode === 'shelf'} onClick={() => setViewMode('shelf')}>Shelf</button><button className={viewMode === 'list' ? 'selected' : ''} aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button></div>
           </div>
         </div>
