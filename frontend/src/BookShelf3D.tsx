@@ -241,7 +241,13 @@ function ornamentWidth(name: string, compact: boolean) {
 
 function ShelfForegroundOrnament({ name, compact, lazy }: { name: string; compact: boolean; lazy: boolean }) {
   return <span className={`shelf-foreground-ornament shelf-foreground-ornament--${name}`} style={{ width: ornamentWidth(name, compact) }} aria-hidden="true">
-    <img src={`/trinkets/${name}.png`} alt="" loading={lazy ? 'lazy' : 'eager'} />
+    {name === 'pen' ? <ShelfPen length={ornamentWidth(name, compact)} lazy={lazy} /> : <img src={`/trinkets/${name}.png`} alt="" loading={lazy ? 'lazy' : 'eager'} />}
+  </span>
+}
+
+function ShelfPen({ length, lazy }: { length: number; lazy: boolean }) {
+  return <span className="shelf-pen" style={{ '--pen-length': `${length}px` } as CSSProperties}>
+    <img src="/trinkets/pen.png" alt="" loading={lazy ? 'lazy' : 'eager'} />
   </span>
 }
 
@@ -251,7 +257,9 @@ function ShelfOrnament({ ornaments, width, onStack, lazy }: { ornaments: readonl
   const weightFor = (ornament: string) => ornament === 'greyhound' ? 4 : ornament === 'orchid' || ornament === 'hummingbird-vase' ? 3 : ornament.startsWith('candle') ? 2 : ornament === 'mushrooms' ? 1.5 : 1
   const totalWeight = ornaments.reduce((total, ornament) => total + weightFor(ornament), 0)
   return <div className={`shelf-ornament${onStack ? ' shelf-ornament--on-stack' : ''}${small ? ' shelf-ornament--small' : ''}`} style={{ width }} aria-hidden="true">
-    {ornaments.map((ornament, index) => <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: Math.floor(availableWidth * weightFor(ornament) / totalWeight) }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
+    {ornaments.map((ornament, index) => ornament === 'pen'
+      ? <ShelfPen key={`${ornament}-${index}`} length={Math.max(1, Math.min(145, availableWidth))} lazy={lazy} />
+      : <img key={`${ornament}-${index}`} className={`shelf-ornament--${ornament}`} src={`/trinkets/${ornament}.png`} style={{ maxWidth: Math.floor(availableWidth * weightFor(ornament) / totalWeight) }} alt="" loading={lazy ? 'lazy' : 'eager'} />)}
   </div>
 }
 

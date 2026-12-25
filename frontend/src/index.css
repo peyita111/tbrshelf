@@ -175,7 +175,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-ornament img.shelf-ornament--yarn { max-height: 84px; transform: translateY(6%); }
 .shelf-ornament img.shelf-ornament--kettle { max-height: 80px; transform: translateY(4%); }
 .shelf-ornament img.shelf-ornament--bird-stamp { max-height: 82px; transform: translateY(9%); }
-.shelf-ornament img.shelf-ornament--pen { max-height: 125px; transform: translateY(9%) rotate(-68deg); transform-origin: bottom center; }
 .shelf-ornament--on-stack { height: auto; padding: 0 8px; }
 .shelf-ornament--on-stack img.shelf-ornament--orchid { max-height: 155px; }
 .shelf-ornament--on-stack img.shelf-ornament--plant-spotted { max-height: 135px; }
@@ -186,6 +185,9 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .shelf-foreground-ornament--yarn img { max-height: 125px; }
 .shelf-foreground-ornament--ladybug img { max-height: 58px; }
 .shelf-foreground-ornament--caterpillar img { max-height: 64px; }
+.shelf-foreground-ornament--pen { height: auto; }
+.shelf-pen { position: relative; z-index: 4; display: block; width: var(--pen-length); height: calc(var(--pen-length) * .2); flex: 0 0 auto; }
+.shelf-pen img { position: absolute; top: calc(50% + var(--pen-length) * .04); left: 50%; width: auto; height: var(--pen-length); max-width: none; max-height: none; transform: translate(-50%, -50%) rotate(90deg); transform-origin: center; }
 .shelf-inline-details { display: flex; height: 320px; flex: 0 0 auto; flex-direction: column; margin: 0 0 0 12px; animation: shelf-details-in .24s ease .25s both; }
 @keyframes shelf-details-in { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: translateX(0); } }
 .shelf-inline-details .book-details { width: 100%; min-height: 0; max-width: none; flex: 1; overflow: auto; margin: 0; padding: 0 6px 8px 8px; scrollbar-width: thin; scrollbar-color: #c8beb2 transparent; }
@@ -410,7 +412,6 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-ornament img.shelf-ornament--yarn { max-height: 70px; }
   .shelf-ornament img.shelf-ornament--kettle { max-height: 65px; }
   .shelf-ornament img.shelf-ornament--bird-stamp { max-height: 68px; }
-  .shelf-ornament img.shelf-ornament--pen { max-height: 105px; }
   .shelf-ornament--on-stack img.shelf-ornament--kettle { max-height: 54px; }
   .shelf-inline-details .book-facts { gap: 12px; margin-top: 12px; }
   .empty-shelf { min-height: 278px; }
