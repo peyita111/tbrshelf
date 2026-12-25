@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
 
 const origin = 'http://127.0.0.1:5191'
@@ -60,6 +61,12 @@ async function makePage(viewport = { width: 1200, height: 850 }) {
     else if (url.pathname === '/api/catalog/covers') body = []
     else if (url.pathname === '/api/catalog/search') body = [{ provider: 'Open Library', provider_id: '/works/OL123W', title: 'Fixture Book 9', authors: ['Test Author'], published_date: '2024', page_count: 480, synopsis: null, categories: [], cover_url: null, isbn: null }]
     else if (url.pathname === '/api/trash') body = trash
+    else if (url.pathname === '/api/backup/restore-book' && method === 'POST') {
+      const input = request.postDataJSON(); const index = data.findIndex((book) => book.id === input.book.id)
+      if (index >= 0 && input.expected_updated_at !== data[index].updated_at) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ detail: 'The book changed.' }) })
+      if (index >= 0) data[index] = input.book; else data.push(input.book)
+      body = input.book
+    }
     else {
       const restore = url.pathname.match(/^\/api\/trash\/([^/]+)\/restore$/)
       const match = url.pathname.match(/^\/api\/books\/([^/]+)$/)
@@ -152,5 +159,23 @@ test('on a narrow screen the full synopsis opens below the shelf', async () => {
   if (process.env.E2E_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SCREENSHOT_DIR}/tbr-mobile-preview.png`, fullPage: true })
   assert.equal(await page.locator('.expanded-synopsis').isVisible(), true)
   assert.ok((await page.locator('.expanded-synopsis').innerText()).includes('An unusual story'))
+  await context.close()
+})
+
+test('the owner can download a backup and preview a restore', async () => {
+  const { page, context, data } = await makePage()
+  await page.locator('.backup-section summary').click()
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()])
+  const backup = JSON.parse(await readFile(await download.path(), 'utf8'))
+  assert.equal(backup.app, 'TBR Shelf')
+  assert.equal(backup.books.length, 9)
+  backup.books = [backup.books[0]]
+  backup.books[0].book.title = 'Restored from backup'
+  await page.locator('.backup-file input').setInputFiles({ name: 'shelf.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) })
+  await page.getByText(/replace 1 matching books/).waitFor()
+  await page.getByRole('button', { name: 'Restore these books' }).click()
+  await page.getByText('Restored 1 books. Other books on your shelf were kept.').waitFor()
+  assert.equal(data.length, 9)
+  assert.equal(data[0].title, 'Restored from backup')
   await context.close()
 })
