@@ -59,9 +59,9 @@ export function ornamentsCanGoOnStack(ornaments: readonly string[]) {
   return ornaments.every((ornament) => ornament !== 'greyhound' && !ornament.startsWith('candle'))
 }
 
-export type ShelfDecorationRow = { bookCount: number; usedWidth: number; stackIndices: number[]; frontBookIndices: number[] }
-export type ShelfDecorationOption = { name: string; width: number; canStack: boolean; canGoInFront: boolean }
-export type ShelfDecorationPlan = { name: string; width: number; stackIndex: number | null; frontBookIndex: number | null } | null
+export type ShelfDecorationRow = { bookCount: number; usedWidth: number; stackIndices: number[] }
+export type ShelfDecorationOption = { name: string; width: number; canStack: boolean }
+export type ShelfDecorationPlan = { name: string; width: number; stackIndex: number | null } | null
 
 /** Pick a changing selection without adding shelves or crowding out books. */
 export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth: number, options: ShelfDecorationOption[], seed: string): ShelfDecorationPlan[] {
@@ -72,25 +72,18 @@ export function planShelfDecorations(rows: ShelfDecorationRow[], availableWidth:
 
   const budget = Math.min(Math.floor(totalBooks / 4), Math.ceil(eligible.length * .65), options.length > 1 ? options.length - 1 : options.length)
   const usedNames = new Set<string>()
-  const shuffledRows = shuffledForShelf(eligible, `${seed}:rows`)
-  const foregroundRow = options.some((option) => option.canGoInFront)
-    ? shuffledRows.find((index) => rows[index].frontBookIndices.length > 0) : undefined
-  const orderedRows = foregroundRow === undefined ? shuffledRows : [foregroundRow, ...shuffledRows.filter((index) => index !== foregroundRow)]
-  for (const rowIndex of orderedRows) {
+  for (const rowIndex of shuffledForShelf(eligible, `${seed}:rows`)) {
     if (usedNames.size >= budget) break
     const row = rows[rowIndex]
-    const choices = shuffledForShelf(rowIndex === foregroundRow ? options.filter((option) => option.canGoInFront) : options, `${seed}:row:${rowIndex}`)
+    const choices = shuffledForShelf(options, `${seed}:row:${rowIndex}`)
     for (const option of choices) {
       if (usedNames.has(option.name)) continue
       const canStand = row.usedWidth + option.width <= availableWidth
       const canStack = option.canStack && row.stackIndices.length > 0
-      const canGoInFront = option.canGoInFront && row.frontBookIndices.length > 0
-      if (!canStand && !canStack && !canGoInFront) continue
-      const useFront = canGoInFront && (rowIndex === foregroundRow || (!canStand && !canStack) || numberFor(`${seed}:front:${rowIndex}:${option.name}`) % 3 !== 0)
-      const useStack = !useFront && canStack && (!canStand || numberFor(`${seed}:stack:${rowIndex}:${option.name}`) % 2 === 0)
+      if (!canStand && !canStack) continue
+      const useStack = canStack && (!canStand || numberFor(`${seed}:stack:${rowIndex}:${option.name}`) % 2 === 0)
       const stackIndex = useStack ? row.stackIndices[numberFor(`${seed}:stack-index:${rowIndex}`) % row.stackIndices.length] : null
-      const frontBookIndex = useFront ? row.frontBookIndices[numberFor(`${seed}:front-index:${rowIndex}`) % row.frontBookIndices.length] : null
-      plans[rowIndex] = { name: option.name, width: option.width, stackIndex, frontBookIndex }
+      plans[rowIndex] = { name: option.name, width: option.width, stackIndex }
       usedNames.add(option.name)
       break
     }
@@ -224,6 +217,71 @@ export function packShelfRows<T>(items: ShelfPackingItem<T>[], availableWidth: n
     }
   }
   return rows
+}
+
+export type ShelfGapDecoration = { name: string; width: number; insertAt: number }
+
+/** Reserve room for a varied selection of small trinkets between neighboring units. */
+export function packShelfRowsWithGapDecorations<T>(
+  items: ShelfPackingItem<T>[], availableWidth: number, bookCount: number,
+  options: readonly { name: string; width: number }[], seed: string,
+) {
+  const originalRows = packShelfRows(items, availableWidth, 0)
+  const eligible = originalRows.flatMap((row, index) => row.items.length >= 2 ? [index] : [])
+  const budget = bookCount >= 4 ? Math.min(Math.floor(bookCount / 4), Math.ceil(eligible.length * .65), options.length) : 0
+  const usedNames = new Set<string>()
+  const rows: PackedShelfRow<T>[] = []
+  const selected: ({ name: string; width: number } | null)[] = []
+  let offset = 0
+  while (offset < items.length) {
+    const rowIndex = rows.length
+    const first = items[offset]
+    const second = items[offset + 1]
+    const useGap = usedNames.size < budget && second && (usedNames.size === 0 || numberFor(`${seed}:gap-row:${rowIndex}`) % 3 !== 0)
+    const minimumBooksWidth = second ? first.width + second.width + second.gapBefore : Infinity
+    const option = useGap ? shuffledForShelf(options, `${seed}:gap-option:${rowIndex}`).find((choice) =>
+      !usedNames.has(choice.name) && minimumBooksWidth + choice.width <= availableWidth,
+    ) ?? null : null
+    const capacity = availableWidth - (option?.width ?? 0)
+    const row: ShelfPackingItem<T>[] = []
+    let used = 0
+    while (offset < items.length) {
+      const item = items[offset]
+      const gapBefore = row.length ? item.gapBefore : 0
+      if (row.length && used + gapBefore + item.width > capacity) break
+      row.push({ ...item, gapBefore })
+      used += item.width + gapBefore
+      offset++
+    }
+    rows.push({ items: row, hasOrnament: Boolean(option) })
+    selected.push(option)
+    if (option) usedNames.add(option.name)
+  }
+
+  // Balance the final two rows without moving a decoration to an edge.
+  const previous = rows[rows.length - 2], last = rows[rows.length - 1]
+  if (previous && last) {
+    const previousDecoration = selected[rows.length - 2], lastDecoration = selected[rows.length - 1]
+    const originalGaps = new Map(items.map((item) => [item.value, item.gapBefore]))
+    const width = (row: ShelfPackingItem<T>[]) => row.reduce((sum, item) => sum + item.width + item.gapBefore, 0)
+    while (previous.items.length > (previousDecoration ? 2 : 1)) {
+      const moved = previous.items[previous.items.length - 1], first = last.items[0]
+      const joiningGap = originalGaps.get(first.value) ?? 0
+      const beforePrevious = width(previous.items), beforeLast = width(last.items)
+      const afterPrevious = beforePrevious - moved.width - moved.gapBefore
+      const afterLast = beforeLast + moved.width + joiningGap
+      if (afterLast + (lastDecoration?.width ?? 0) > availableWidth || Math.abs(afterPrevious - afterLast) >= Math.abs(beforePrevious - beforeLast)) break
+      previous.items.pop()
+      last.items[0] = { ...first, gapBefore: joiningGap }
+      last.items.unshift({ ...moved, gapBefore: 0 })
+    }
+  }
+  const decorations = rows.map((row, index): ShelfGapDecoration | null => {
+    const option = selected[index]
+    if (!option) return null
+    return { ...option, insertAt: 1 + numberFor(`${seed}:gap-position:${index}:${option.name}`) % (row.items.length - 1) }
+  })
+  return { rows, decorations }
 }
 
 /** Keep the turning cover inside the width reserved by the book's flex item. */

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
+import { coverAngleFor, expandShelfGroups, groupBooksForShelf, horizontalBookHeight, horizontalBookWidth, horizontalStackBookWidths, horizontalStackWidth, horizontalTitleSize, ornamentsCanGoOnStack, packShelfRows, packShelfRowsWithGapDecorations, planShelfDecorations, shelfBookLayout, shelfDecorationPlacement, shuffledForShelf, spacingBetween, spineTitleScale, spineTitleSize, spineWidthForPages, spineWidthForTitle } from '../src/shelfLayout.ts'
 import type { ShelfBookLayout } from '../src/shelfLayout.ts'
 
 function corners(book: ShelfBookLayout, progress: number, center: number) {
@@ -66,18 +66,18 @@ test('candles and the dog stay on the shelf while other trinkets can sit on book
 
 test('trinkets need enough books and only use available shelf or stack space', () => {
   const options = [
-    { name: 'candle-arch', width: 120, canStack: false, canGoInFront: false },
-    { name: 'plant-spotted', width: 150, canStack: true, canGoInFront: false },
-    { name: 'star', width: 70, canStack: true, canGoInFront: true },
-    { name: 'greyhound', width: 160, canStack: false, canGoInFront: false },
+    { name: 'candle-arch', width: 120, canStack: false },
+    { name: 'plant-spotted', width: 150, canStack: true },
+    { name: 'star', width: 70, canStack: true },
+    { name: 'greyhound', width: 160, canStack: false },
   ]
-  assert.deepEqual(planShelfDecorations([{ bookCount: 3, usedWidth: 100, stackIndices: [0], frontBookIndices: [1] }], 400, options, 'few'), [null])
+  assert.deepEqual(planShelfDecorations([{ bookCount: 3, usedWidth: 100, stackIndices: [0] }], 400, options, 'few'), [null])
   const rows = [
-    { bookCount: 2, usedWidth: 100, stackIndices: [0], frontBookIndices: [] },
-    { bookCount: 4, usedWidth: 390, stackIndices: [1], frontBookIndices: [] },
-    { bookCount: 5, usedWidth: 200, stackIndices: [], frontBookIndices: [] },
-    { bookCount: 3, usedWidth: 400, stackIndices: [], frontBookIndices: [] },
-    { bookCount: 4, usedWidth: 180, stackIndices: [0], frontBookIndices: [] },
+    { bookCount: 2, usedWidth: 100, stackIndices: [0] },
+    { bookCount: 4, usedWidth: 390, stackIndices: [1] },
+    { bookCount: 5, usedWidth: 200, stackIndices: [] },
+    { bookCount: 3, usedWidth: 400, stackIndices: [] },
+    { bookCount: 4, usedWidth: 180, stackIndices: [0] },
   ]
   const plans = planShelfDecorations(rows, 400, options, 'my shelf')
   assert.deepEqual(planShelfDecorations(rows, 400, options, 'my shelf'), plans)
@@ -102,31 +102,36 @@ test('trinkets need enough books and only use available shelf or stack space', (
   assert.ok(appeared.has('plant-spotted'))
 })
 
-test('only small trinkets can use eligible books as foreground, even on a full shelf', () => {
-  const options = [
-    { name: 'apple', width: 75, canStack: true, canGoInFront: true },
-    { name: 'star', width: 75, canStack: true, canGoInFront: true },
-    { name: 'candle', width: 115, canStack: false, canGoInFront: false },
-    { name: 'orchid', width: 190, canStack: true, canGoInFront: false },
-  ]
-  const rows = [
-    { bookCount: 4, usedWidth: 400, stackIndices: [], frontBookIndices: [0, 2] },
-    { bookCount: 4, usedWidth: 400, stackIndices: [], frontBookIndices: [] },
-    { bookCount: 4, usedWidth: 400, stackIndices: [1], frontBookIndices: [0, 3] },
-  ]
-  const variations = Array.from({ length: 80 }, (_, index) => planShelfDecorations(rows, 400, options, `foreground-${index}`))
-  const foreground = variations.flat().flatMap((plan) => plan && plan.frontBookIndex !== null ? [plan] : [])
-  assert.ok(foreground.length > 0)
-  assert.ok(new Set(foreground.map((plan) => plan.frontBookIndex)).size > 1)
-  assert.ok(new Set(foreground.map((plan) => plan.name)).size > 1)
-  for (const plans of variations) {
-    assert.equal(plans[1], null)
-    assert.ok(plans.some((plan) => plan && plan.frontBookIndex !== null))
-    plans.forEach((plan, index) => {
-      if (!plan || plan.frontBookIndex === null) return
-      assert.equal(plan.stackIndex, null)
-      assert.ok(options.find((option) => option.name === plan.name)?.canGoInFront)
-      assert.ok(rows[index].frontBookIndices.includes(plan.frontBookIndex))
+test('small trinkets reserve space between books without losing or reordering them', () => {
+  const options = [{ name: 'apple', width: 95 }, { name: 'star', width: 90 }, { name: 'mushrooms', width: 115 }]
+  const items = Array.from({ length: 22 }, (_, index) => ({ value: index, width: 36 + index % 4 * 9, gapBefore: 5 }))
+  const plans = Array.from({ length: 40 }, (_, index) => packShelfRowsWithGapDecorations(items, 300, items.length, options, `shelf-${index}`))
+  assert.ok(plans.some(({ decorations }) => decorations.some(Boolean)))
+  assert.ok(new Set(plans.flatMap(({ decorations }) => decorations.flatMap((item) => item ? [item.name] : []))).size > 1)
+  for (const { rows, decorations } of plans) {
+    assert.deepEqual(rows.flatMap((row) => row.items.map((item) => item.value)), items.map((item) => item.value))
+    rows.forEach((row, index) => {
+      const used = row.items.reduce((sum, item) => sum + item.width + item.gapBefore, 0)
+      const decoration = decorations[index]
+      assert.ok(used + (decoration?.width ?? 0) <= 300)
+      if (decoration) assert.ok(decoration.insertAt > 0 && decoration.insertAt < row.items.length)
+    })
+  }
+  const few = packShelfRowsWithGapDecorations(items.slice(0, 3), 300, 3, options, 'few')
+  assert.ok(few.decorations.every((decoration) => decoration === null))
+})
+
+test('oversized book units never leave an unusable reserved gap', () => {
+  const items = [200, 65, 45, 185, 40, 45, 70, 65].map((width, value) => ({ value, width, gapBefore: 7 }))
+  const options = [{ name: 'star', width: 90 }, { name: 'apple', width: 100 }]
+  for (let seed = 0; seed < 30; seed++) {
+    const { rows, decorations } = packShelfRowsWithGapDecorations(items, 240, items.length, options, `narrow-${seed}`)
+    assert.deepEqual(rows.flatMap((row) => row.items.map((item) => item.value)), items.map((item) => item.value))
+    rows.forEach((row, index) => {
+      const decoration = decorations[index]
+      const used = row.items.reduce((sum, item) => sum + item.width + item.gapBefore, 0)
+      assert.ok(used + (decoration?.width ?? 0) <= 240)
+      if (decoration) assert.ok(row.items.length >= 2 && decoration.insertAt > 0 && decoration.insertAt < row.items.length)
     })
   }
 })
