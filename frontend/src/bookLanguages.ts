@@ -13,11 +13,3 @@ export const languageOptions: { id: LanguageGroup; label: string }[] = [
 export function languageGroup(language: BookLanguage | null | undefined): LanguageGroup {
   return languageOptions.some((option) => option.id === language) ? language as BookLanguage : 'unknown'
 }
-
-/** Preserve the chosen sort inside each language, and never discard unclassified books. */
-export function groupBooksByLanguage<T extends { language?: BookLanguage | null }>(books: readonly T[]) {
-  return languageOptions.map((option) => ({
-    ...option,
-    books: books.filter((book) => languageGroup(book.language) === option.id),
-  })).filter((group) => group.books.length > 0)
-}

@@ -118,9 +118,10 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .language-status button { border: 0; background: transparent; color: var(--wine); padding: 0; text-decoration: underline; }
 
 .shelf-stage { min-height: 420px; outline: 0; }
-.language-section { padding-top: 20px; }
-.language-section + .language-section { padding-top: 52px; }
-.language-heading { margin: 0; border-bottom: 1px solid #e1d9cf; padding: 0 0 7px; color: #6f3d47; font-family: "Lovers in New York", Georgia, serif; font-size: clamp(28px, 3vw, 38px); font-weight: 400; line-height: 1.5; }
+.format-section { padding-top: 20px; }
+.format-section + .format-section { padding-top: 52px; }
+.format-heading { margin: 0; border-bottom: 1px solid #e1d9cf; padding: 0 0 7px; color: #6f3d47; font-family: "Lovers in New York", Georgia, serif; font-size: clamp(28px, 3vw, 38px); font-weight: 400; line-height: 1.5; }
+.language-heading { margin: 4px 0 0; color: #9a7f70; font-family: "Wisteria Tale", Georgia, serif; font-size: 24px; font-weight: 400; line-height: 1.5; }
 .language-organizer { margin-top: 9px; color: #89796d; font-size: 13px; }
 .language-organizer summary { width: fit-content; color: var(--wine); cursor: pointer; }
 .language-organizer p { margin: 12px 0 6px; }
@@ -378,8 +379,8 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
   .shelf-search input { width: 130px; }
   .shelf-tools-right { justify-content: space-between; width: 100%; gap: 8px 12px; margin-left: 0; }
   .sort-menu-panel { right: auto; left: 0; max-width: calc(100vw - 36px); }
-  .language-section { padding-top: 16px; }
-  .language-section + .language-section { padding-top: 38px; }
+  .format-section { padding-top: 16px; }
+  .format-section + .format-section { padding-top: 38px; }
   .shelf-stage { min-height: 250px; }
   .shelf-row { min-height: 240px; padding: 16px 14px 10px; }
   .shelf-row-content { padding: 0 8px; }

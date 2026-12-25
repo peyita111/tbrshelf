@@ -5,7 +5,8 @@ import { supabase } from './auth'
 import BookShelf3D from './BookShelf3D'
 import CoverColorPicker from './CoverColorPicker'
 import CoverPicker from './CoverPicker'
-import { groupBooksByLanguage, languageGroup, languageOptions } from './bookLanguages'
+import { formats, groupBooksByFormat } from './bookFormats'
+import { languageGroup, languageOptions } from './bookLanguages'
 import type { LanguageGroup } from './bookLanguages'
 import { matchesShelfSearch } from './bookSearch'
 import { isbnVariants, looksLikeIsbn } from './isbn'
@@ -15,13 +16,6 @@ import { shelfWrites } from './shelfSync'
 import type { Book, BookFormat, BookLanguage, BookStatus, CatalogMatch } from './types'
 
 type ShelfFilter = BookFormat | 'all'
-
-const formats: { id: BookFormat; label: string }[] = [
-  { id: 'physical', label: 'Physical' },
-  { id: 'epub', label: 'ePub' },
-  { id: 'audiobook', label: 'Audiobook' },
-  { id: 'undecided', label: 'Undecided' },
-]
 
 const filters: { id: ShelfFilter; label: string }[] = [{ id: 'all', label: 'All' }, ...formats]
 
@@ -280,9 +274,9 @@ export default function App() {
       if (sortBy === 'year') return (b.published_date ?? '').localeCompare(a.published_date ?? '')
       return b.added_at.localeCompare(a.added_at)
     })
-    return groupBooksByLanguage(matching).flatMap((group) => group.books)
+    return groupBooksByFormat(matching).flatMap((group) => group.books)
   }, [books, activeFormat, activeLanguage, showRead, shelfQuery, sortBy])
-  const visibleLanguageGroups = useMemo(() => groupBooksByLanguage(visibleBooks), [visibleBooks])
+  const visibleFormatGroups = useMemo(() => groupBooksByFormat(visibleBooks), [visibleBooks])
   const selectedBook = visibleBooks.find((book) => book.id === selectedId) ?? null
   const selectedIndex = selectedBook ? visibleBooks.findIndex((book) => book.id === selectedBook.id) : -1
   const recommendedBook = books.find((book) => book.id === recommendationId && book.status === 'to_read') ?? null
@@ -786,7 +780,7 @@ export default function App() {
             }}>
               <summary>Sort <span>{({ recent: 'Recently added', title: 'Title', author: 'Author', year: 'Publication year' })[sortBy]}{activeLanguage !== 'all' ? ` · ${languageOptions.find((option) => option.id === activeLanguage)?.label}` : ''}</span></summary>
               <div className="sort-menu-panel">
-                <label>Sort by <select aria-label="Sort books within each language" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
+                <label>Sort by <select aria-label="Sort books within each format" value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}><option value="recent">Recently added</option><option value="title">Title</option><option value="author">Author</option><option value="year">Publication year</option></select></label>
                 <label>Language <select aria-label="Filter books by language" value={activeLanguage} onChange={(event) => { setActiveLanguage(event.target.value as LanguageGroup | 'all'); closeBook() }}><option value="all">All languages</option>{languageOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
               </div>
             </details>
@@ -799,9 +793,10 @@ export default function App() {
 
         <section ref={shelfRef} className="shelf-stage" tabIndex={0} onKeyDown={handleShelfKey} aria-label="Bookshelf. Use left and right arrow keys to browse.">
           {loading ? <div className="empty-shelf"><p>Gathering your books…</p></div> : visibleBooks.length ? (
-            visibleLanguageGroups.map((group) => <section key={group.id} className="language-section" aria-labelledby={`language-${group.id}`}>
-              <h2 id={`language-${group.id}`} className="language-heading">{group.label}</h2>
-              {group.id === 'unknown' && canEdit && <details className="language-organizer">
+            visibleFormatGroups.map((group) => <section key={group.id} className="format-section" aria-labelledby={`format-${group.id}`}>
+              <h2 id={`format-${group.id}`} className="format-heading">{group.label}</h2>
+              {activeLanguage !== 'all' && <h3 className="language-heading">{languageOptions.find((option) => option.id === activeLanguage)?.label}</h3>}
+              {activeLanguage === 'unknown' && canEdit && <details className="language-organizer">
                 <summary>Set languages for these books</summary>
                 <p>Choose a language to move each book onto its shelf.</p>
                 <div className="language-organizer-list">{group.books.map((book) => <label key={book.id}>
