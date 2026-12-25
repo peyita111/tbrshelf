@@ -296,6 +296,11 @@ test('opening a stacked book keeps each book on its original shelf', () => {
   assert.deepEqual(rowGroups.map((row) => expandShelfGroups(row, new Set()).map((group) => group.books)), rowGroups)
 })
 
+test('opening a book keeps the other books horizontal in their stack groups', () => {
+  const group = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+  assert.deepEqual(expandShelfGroups([group], new Set(['b'])).map((part) => part.books.map((book) => book.id)), [['a'], ['b'], ['c', 'd']])
+})
+
 test('the last shelves share books more evenly when space allows', () => {
   const items = Array.from({ length: 6 }, (_, index) => ({ value: index, width: 50, gapBefore: 5 }))
   const rows = packShelfRows(items, 300, 50)

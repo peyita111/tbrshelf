@@ -6,14 +6,16 @@ A bookshelf app for managing books across Physical, Audiobooks, and ePubs. It us
 
 - The PRD is in [`PRD.md`](PRD.md).
 - The frontend and API scaffold live in `frontend/` and `backend/`.
-- The local and hosted websites can use the same online collection. They refresh when revisited and about every 15 seconds while visible.
+- The local and hosted websites can use the same online collection. They refresh when revisited and about every 30 seconds while visible.
 - Quick add saves a book to the chosen format immediately, then looks up its cover and details in the background. Enter a title and optional author (for example, `Sido Colette`), or a valid ISBN-10/ISBN-13. ISBN lookups match the identifier and use edition details when available. Shelf search accepts title, author, or ISBN.
 - All formats can appear together on vertically stacked shelves, or be filtered by format. The shelf opens with leaning spines, a few clickable horizontal book stacks, and illustrated trinkets. Small trinkets have space between books, and a varied mix can sit on stacks. Choose a book to turn it and show its details beside the cover.
 - Shelves are grouped by format. Open **Sort** to choose the ordering within each format and optionally filter by language; a language heading appears when a filter is selected. While the owner is signed in, the app looks for matching edition languages in Open Library. To quickly assign missing languages, select **Language not set** in the language filter and use **Set languages for these books**; a language can also be corrected in **Edit details**. Language changes sync to the shared shelf.
 - Choose **Undecided** when adding a book if you haven't picked a format. Its shelf filter gathers those books; open one and use **Move to…** to place it in Physical, ePub, or Audiobook. You can also change any book's format in **Edit details**.
 - Open a book and choose **More → Add a cover** or **More → Change cover** to automatically search cover editions from Literal and Open Library, upload a JPEG/PNG/WebP image, or paste an HTTPS image link. Google Books results are included when its API key is configured. Changing a cover keeps the other book details. Uploaded images are resized without cropping and appear to visitors on the shared shelf.
-- **Choose for me** picks a random book you haven't started from any format, and can open it on the shelf. Books marked as reading or read are excluded.
-- **What are you in the mood for?** groups recognized genres on unread books into English categories and related themes. It also recognizes explicit genre descriptions in book titles. Unrecognized or missing genres are listed under **Books without themes**; the saved book details are not changed.
+- **Choose for me** picks a random unread book, with optional format, evidenced mood, and page-length filters. Books with no page count are excluded only when a length filter is selected.
+- **What are you in the mood for?** shows moods explicitly present in a catalog label or a description of the book, plus recognized English genre and theme categories. Unrecognized or missing genres remain under **Books without themes**; display cleanup does not rewrite your saved labels.
+- **Change match** lets you review individual fields before copying them. AI label suggestions are also drafts until you review and save them. Adding a book checks for likely duplicates first; removed books can be restored from **Backup & removed books**.
+- A backup is a downloadable JSON file containing your active and read books, their details, colors, and currently uploaded covers. Restore previews how many matching books will be replaced and skips books changed after the preview; unrelated books remain. Keep the downloaded file private and somewhere other than the website.
 - Opened titles capitalize the first letter of each word. Matching Open Library titles can supply punctuation and accents; the saved title stays unchanged.
 - Default spines use the book title and author, vary their thickness with the page count, and draw their color from the cover when it can be read. Very dark automatic colors are gently lightened. In **Spine color**, the owner can pick a point on a cover or use a color picker, save the choice, or return to the automatic color. Long titles receive extra space; books without a page count use a medium thickness.
 - The project is developed locally, with GitHub as its code repository.
@@ -44,7 +46,11 @@ For isolated local development, leave the three frontend settings blank and run 
 
 The GitHub repository is [peyita111/tbrshelf](https://github.com/peyita111/tbrshelf). It is public. Git tracks the source code, product requirements, and the fonts used by the site. The local database, environment files, unused fonts, and inspiration images are excluded by `.gitignore`. Back up `backend/data/bookshelf.sqlite3` and your local design references separately if you want a copy.
 
-The interface uses IM Fell DW Pica, Wisteria Tale, and Lovers in New York. Their font files are in `frontend/public/fonts/` and are included in the site build. IM Fell DW Pica is distributed under the included SIL Open Font License.
+The interface uses IM Fell DW Pica, Wisteria Tale, and Lovers in New York. Their font files are in `frontend/public/fonts/` and are included in the site build. IM Fell DW Pica is distributed under the included SIL Open Font License. Wisteria Tale and Lovers in New York have separate [Wisteria Tale webfont](https://creativemarket.com/ShineInk/292389809-Wisteria-Tale-Whimsical-Script) and [PeachCreme licensing](https://www.peachcreme.com/pages/license) terms. The purchase licenses for the supplied files have not been verified; confirm that website embedding and public repository distribution are covered. A website license does not automatically establish permission to redistribute the font files in a public source repository.
+
+## Tests
+
+Run `node --test tests/*.test.ts` and `pnpm test:e2e` from `frontend/`, and `python -m unittest discover -s tests` from `backend/`. The browser tests start a separate local server and intercept the API with sample books; they do not contact or modify the online shelf. On macOS they use Chrome if installed; elsewhere install Playwright Chromium with `pnpm exec playwright install chromium`, or set `E2E_CHROMIUM_PATH` to a compatible browser.
 
 ## Online bookshelf
 
@@ -86,4 +92,19 @@ CREATE TABLE IF NOT EXISTS public.book_cover_uploads (
 );
 ALTER TABLE public.book_cover_uploads ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.book_cover_uploads FROM PUBLIC, anon, authenticated;
+```
+
+Recoverable removal creates a separate private trash table on the first owner-authorized delete. If the database role cannot create it, the removal is cancelled. An administrator can run this once in the Supabase SQL Editor and retry:
+
+```sql
+CREATE TABLE IF NOT EXISTS public.book_trash (
+    book_id TEXT PRIMARY KEY,
+    snapshot TEXT NOT NULL,
+    deleted_at TEXT NOT NULL,
+    image_data BYTEA,
+    content_type TEXT,
+    version TEXT
+);
+ALTER TABLE public.book_trash ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.book_trash FROM PUBLIC, anon, authenticated;
 ```

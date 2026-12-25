@@ -148,7 +148,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .spine-author { position: relative; z-index: 1; display: block; max-height: 20%; overflow: hidden; color: var(--book-ink); font-size: 10px; line-height: 1; letter-spacing: .03em; text-align: center; text-overflow: ellipsis; writing-mode: vertical-rl; }
 .spine-rule { width: 24px; border-bottom: 1px solid var(--book-accent); opacity: .7; }
 .cover-face { width: var(--cover-width); background: var(--book-color); opacity: var(--cover-opacity, 0); transform: rotateY(var(--cover-angle, 75deg)); }
-.cover-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.cover-face img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .cover-fallback { display: flex; width: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 18px; border: 1px solid var(--book-accent); margin: 8px; padding: 15px; color: var(--book-ink); text-align: center; }
 .cover-fallback > span { color: var(--book-accent); font-size: 22px; }
 .cover-fallback strong { font-size: 24px; line-height: 1.08; }
@@ -160,7 +160,7 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 .stack-book-title { display: block; min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; font-family: "IM Fell DW Pica", Georgia, serif; font-size: var(--stack-title-size, 10px); line-height: .94; text-transform: uppercase; }
 .shelf-ornament { display: flex; height: 245px; flex: 0 0 auto; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 22px; pointer-events: none; }
 .shelf-ornament--small { padding: 0 9px; }
-.shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+.shelf-ornament img { display: block; width: auto; max-width: 100%; max-height: 100%; object-fit: contain; filter: drop-shadow(1px 2px 1px #6f514024); }
 .shelf-ornament img.shelf-ornament--greyhound { max-height: 175px; filter: drop-shadow(0 0 1px #77695b80); }
 .shelf-ornament img.shelf-ornament--candle, .shelf-ornament img.shelf-ornament--candle-blue, .shelf-ornament img.shelf-ornament--candle-pink { max-height: 230px; }
 .shelf-ornament img.shelf-ornament--candle-arch { max-height: 200px; transform: translateY(5.2%); }
@@ -437,4 +437,40 @@ h1 { max-width: 100%; margin: 0; padding: .45em 0 .9em; color: #28231f; font-siz
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-delay: 0s !important; }
+}
+
+.synopsis--preview { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.synopsis-toggle { margin-top: 8px; }
+.expanded-synopsis { padding: 25px 30px 12px; max-width: 760px; }
+.expanded-synopsis .text-button { margin-top: 12px; }
+.duplicate-notice, .removed-notice, .backup-preview { margin: 16px 0; border: 1px solid var(--line); background: #f8f5ef; padding: 14px 18px; }
+.duplicate-notice { text-align: left; }
+.duplicate-notice button, .backup-preview button { margin: 4px 12px 0 0; }
+.match-search, .match-review, .genre-draft { margin-top: 20px; }
+.match-search form, .genre-draft label { display: grid; gap: 8px; }
+.match-search label, .genre-draft label { display: grid; gap: 6px; font-size: 13px; }
+.match-search input, .genre-draft input { width: 100%; min-width: 0; border: 1px solid var(--line); background: #fffdf9; padding: 9px; color: var(--ink); }
+.match-search form button { justify-self: start; }
+.match-review-fields { display: grid; gap: 1px; margin-top: 14px; }
+.match-review-fields label { display: flex; gap: 10px; align-items: flex-start; border-top: 1px solid var(--line); padding: 10px 0; }
+.match-review-fields label > span { display: grid; min-width: 0; gap: 4px; overflow-wrap: anywhere; }
+.match-review-fields small { line-height: 1.4; }
+.match-review-fields img { width: 36px; max-height: 55px; object-fit: contain; }
+.backup-section { max-width: 1100px; margin: 70px auto 0; padding: 0 18px; color: #6d6056; }
+.backup-section summary { width: fit-content; color: var(--wine); cursor: pointer; }
+.backup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.backup-file { cursor: pointer; text-decoration: underline; }
+.backup-file input { display: block; max-width: 100%; margin-top: 6px; font-size: 12px; }
+.removed-books > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); padding: 8px 0; }
+.book-list-view > .book-details { width: 100%; padding: 18px 16px 25px; }
+.recommendation-filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 20px 0; }
+.recommendation-filters label { display: grid; gap: 5px; color: #89796d; font-size: 13px; text-align: left; }
+.recommendation-filters select { min-width: 115px; border: 1px solid var(--line); background: transparent; padding: 8px; color: var(--ink); }
+.recommendation-reason, .mood-evidence { color: #89796d; font-size: 13px; line-height: 1.5; }
+.add-status { color: #786b61; font-size: 14px; text-align: center; }
+.isbn-retry { width: fit-content; font-size: 12px; }
+
+@media (max-width: 600px) {
+  .shelf-inline-details .synopsis--expanded-mobile, .shelf-inline-details .synopsis-toggle--expanded-mobile { display: none; }
+  .expanded-synopsis { padding: 24px 10px 6px; }
 }

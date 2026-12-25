@@ -387,6 +387,52 @@ class AutomaticLookupTests(unittest.TestCase):
         self.assertEqual((result["title"], result["page_count"], result["published_date"]), ("Edition title", 321, "2006"))
         self.assertEqual(result["provider_id"], "/works/OL123W")
 
+    def test_work_search_does_not_claim_a_random_edition_isbn_or_page_count(self):
+        work = {"docs": [{"key": "/works/OL123W", "title": "A title", "isbn": ["9780061120084"], "number_of_pages_median": 200}]}
+        with patch.object(main, "fetch_json", return_value=work):
+            result = main.open_library_search("A title")[0]
+        self.assertIsNone(result["isbn"])
+        self.assertIsNone(result["page_count"])
+
+    def test_ambiguous_title_and_supplemented_categories_are_safe(self):
+        self.assertIsNone(main.choose_catalog_match('Shared title', [
+            {**MATCH, 'title': 'Shared title', 'authors': ['First Author']},
+            {**MATCH, 'title': 'Shared title', 'authors': ['Second Author']},
+        ]))
+        base = {**MATCH, 'categories': []}
+        matching = {**MATCH, 'categories': ['Mystery', 'nyt:fiction=2023', 'Witches']}
+        wrong = {**MATCH, 'authors': ['Other Author'], 'isbn': '9780140328721', 'categories': ['Politics']}
+        self.assertEqual(main.sourced_categories(base, [matching, wrong]), ['Mystery', 'Witches'])
+
+    def test_description_tags_require_words_present_in_the_description(self):
+        self.assertEqual(main.description_evidence_tags('A gothic horror about witches and a vampire.'), ['Horror', 'Witches', 'Vampires'])
+        self.assertEqual(main.description_evidence_tags('A woman enters a house.'), [])
+
+    def test_genre_suggestions_do_not_save_without_review(self):
+        book, _ = self.add_book()
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"output_text":"{\\"genres\\":[\\"Mystery\\"]}"}'
+        with patch.dict(os.environ, {'OPENAI_API_KEY': 'test-only'}), patch.object(main, 'urlopen', return_value=response):
+            result = main.suggest_genres(book['id'])
+        self.assertEqual(result['genres'], ['Mystery'])
+        self.assertEqual(main.get_book(book['id'])['genre_tags'], [])
+        self.assertEqual(result['based_on_updated_at'], book['updated_at'])
+
+    def test_color_proxy_allows_catalog_image_paths_only(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.headers.get_content_type.return_value = 'image/jpeg'
+        response.read.return_value = b'jpeg'
+        opener = MagicMock()
+        opener.open.return_value = response
+        for url in ['https://images-us.bookshop.org/ingram/9781684818815.jpg?width=600', 'https://assets.literal.club/production/covers/useruploads/abc123.jpeg']:
+            with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), patch.object(main, 'build_opener', return_value=opener):
+                self.assertEqual(main.cover_for_color('book').body, b'jpeg')
+        for url in ['https://images-us.bookshop.org.evil.test/ingram/1.jpg', 'https://images-us.bookshop.org/private/secret', 'https://assets.literal.club/other/private']:
+            with self.subTest(url=url), patch.object(main, 'get_book', return_value={'cover_url': url}), self.assertRaises(HTTPException):
+                main.cover_for_color('book')
+
     def test_spine_color_saves_resets_and_does_not_interrupt_lookup(self):
         book, tasks = self.add_book()
         updated = main.update_book(book["id"], main.BookUpdate(spine_color="#d6a588"))

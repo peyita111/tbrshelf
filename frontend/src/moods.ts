@@ -44,7 +44,7 @@ const moodDefinitions: MoodDefinition[] = [
     { key: 'psychological', label: 'Psychological suspense', aliases: ['psychological thriller', 'psychological suspense', 'thriller psicologico', 'suspenso psicologico', 'thriller psychologique'] },
   ] },
   { key: 'romance', label: 'Romance', themes: [
-    { key: 'romance', label: 'Romance', aliases: ['romance', 'romance fiction', 'romance literature', 'romantica', 'novela romantica', 'roman sentimental', 'romance contemporaine'] },
+    { key: 'romance', label: 'Romance', aliases: ['romance', 'romance fiction', 'romantica', 'novela romantica', 'roman sentimental', 'romance contemporaine'] },
     { key: 'romantasy', label: 'Romantasy', aliases: ['romantasy', 'romantic fantasy', 'fantasy romance', 'fantasia romantica'] },
   ] },
   { key: 'life', label: 'Life & relationships', themes: [
@@ -87,6 +87,20 @@ for (const mood of moodDefinitions) for (const theme of mood.themes) for (const 
   const matches = matchesByAlias.get(key) ?? []
   if (!matches.some((match) => match.mood === mood.key && match.theme === theme.key)) matches.push({ mood: mood.key, theme: theme.key })
   matchesByAlias.set(key, matches)
+}
+
+/** Show understandable English labels without changing the saved catalog data. */
+export function displayBookTags(tags: readonly string[]): string[] {
+  const result: string[] = []
+  for (const tag of tags) {
+    const normalized = themeKey(tag)
+    if (!normalized || normalized === 'romance literature' || /^(nyt|oclc|lccn|isbn|award|bestseller|new york times)\b/i.test(tag)) continue
+    const match = matchesByAlias.get(normalized)?.[0]
+    const theme = match && moodDefinitions.find((mood) => mood.key === match.mood)?.themes.find((item) => item.key === match.theme)
+    const label = theme?.label ?? (!/[:=]/.test(tag) && /^[A-Za-z][A-Za-z &+'-]{1,35}$/.test(tag) ? tag : '')
+    if (label && !result.some((existing) => themeKey(existing) === themeKey(label))) result.push(label)
+  }
+  return result
 }
 
 function matchesForBook(book: MoodBook) {

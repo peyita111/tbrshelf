@@ -1,3 +1,5 @@
+import base64
+import binascii
 import json
 import logging
 import os
@@ -176,6 +178,40 @@ class BookUpdate(BaseModel):
     metadata_id: Optional[str] = None
 
 
+class BackupBook(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    title: str = Field(min_length=1, max_length=300)
+    authors: List[str] = Field(default_factory=list)
+    format: BookFormat
+    status: BookStatus
+    language: Optional[BookLanguage] = None
+    language_checked_at: Optional[str] = None
+    published_date: Optional[str] = None
+    page_count: Optional[int] = Field(default=None, ge=0)
+    runtime_minutes: Optional[int] = Field(default=None, ge=0)
+    synopsis: Optional[str] = None
+    synopsis_source: Optional[str] = None
+    synopsis_source_url: Optional[str] = None
+    synopsis_manually_edited: bool = False
+    genre_tags: List[str] = Field(default_factory=list)
+    genre_source: GenreSource = 'manual'
+    cover_url: Optional[str] = None
+    spine_image: Optional[str] = None
+    spine_color: Optional[str] = Field(default=None, pattern=r'^#[0-9a-fA-F]{6}$')
+    isbn: Optional[str] = None
+    metadata_source: Optional[str] = None
+    metadata_id: Optional[str] = None
+    lookup_status: Literal['idle', 'pending', 'found', 'not_found', 'unavailable', 'edited'] = 'idle'
+    added_at: str
+    updated_at: str
+
+
+class RestoreBook(BaseModel):
+    book: BackupBook
+    expected_updated_at: Optional[str] = None
+    image_base64: Optional[str] = Field(default=None, max_length=1_300_000)
+
+
 @contextmanager
 def connect_db():
     if hosted_mode():
@@ -298,6 +334,28 @@ def ensure_cover_uploads_table(db):
             content_type TEXT NOT NULL,
             version TEXT NOT NULL
         )""")
+
+
+def ensure_book_trash(db):
+    """Trash is private and is created only during an authenticated delete."""
+    if hosted_mode():
+        if db.execute("SELECT to_regclass('public.book_trash') AS name").fetchone()["name"]:
+            return
+        db.execute("""CREATE TABLE IF NOT EXISTS public.book_trash (
+            book_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, deleted_at TEXT NOT NULL,
+            image_data BYTEA, content_type TEXT, version TEXT)""")
+        db.execute("ALTER TABLE public.book_trash ENABLE ROW LEVEL SECURITY")
+        db.execute("REVOKE ALL ON TABLE public.book_trash FROM PUBLIC, anon, authenticated")
+    else:
+        db.execute("""CREATE TABLE IF NOT EXISTS book_trash (
+            book_id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, deleted_at TEXT NOT NULL,
+            image_data BLOB, content_type TEXT, version TEXT)""")
+
+
+def book_trash_exists(db):
+    if hosted_mode():
+        return bool(db.execute("SELECT to_regclass('public.book_trash') AS name").fetchone()["name"])
+    return bool(db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'book_trash'").fetchone())
 
 
 def now_iso():
@@ -472,8 +530,10 @@ def cover_for_color(book_id: str):
     try:
         parsed = urlsplit(url)
         trusted_path = ((parsed.hostname == "books.google.com" and parsed.path == "/books/content")
+                        or (parsed.hostname == "images-us.bookshop.org"
+                            and bool(re.fullmatch(r"/ingram/[0-9Xx-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
                         or (parsed.hostname == "assets.literal.club"
-                            and re.fullmatch(r"/cover/\d+/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
+                            and re.fullmatch(r"/(?:cover/\d+|\d+|production/covers/useruploads)/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)", parsed.path, re.IGNORECASE)))
         allowed = (parsed.scheme == "https" and parsed.port in (None, 443)
                    and not parsed.username and not parsed.password and bool(trusted_path))
     except ValueError:
@@ -499,6 +559,11 @@ def update_book(book_id: str, payload: BookUpdate):
     expected_updated_at = updates.pop("expected_updated_at", None)
     if not updates:
         raise HTTPException(status_code=400, detail="There are no changes to save.")
+    if 'isbn' in updates and 'metadata_source' not in updates:
+        # A new edition identifier invalidates the old catalog record; a
+        # reviewed catalog match explicitly supplies its replacement source.
+        updates['metadata_source'] = None
+        updates['metadata_id'] = None
     if "language" in updates:
         # An explicit choice (including Not set) must win over an automatic lookup.
         updates["language_checked_at"] = now_iso()
@@ -553,12 +618,129 @@ def update_book(book_id: str, payload: BookUpdate):
     return to_book(row)
 
 
+BACKUP_COLUMNS = (
+    'id', 'title', 'authors', 'format', 'status', 'language', 'language_checked_at',
+    'published_date', 'page_count', 'runtime_minutes', 'synopsis', 'synopsis_source',
+    'synopsis_source_url', 'synopsis_manually_edited', 'genre_tags', 'genre_source',
+    'cover_url', 'spine_image', 'spine_color', 'isbn', 'metadata_source', 'metadata_id',
+    'lookup_status', 'added_at', 'updated_at',
+)
+
+
+def restore_snapshot(db, snapshot, expected_updated_at, image_data=None, image_type=None, image_version=None):
+    book = BackupBook(**snapshot).dict()
+    try:
+        uuid.UUID(book['id'])
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail='This backup contains an invalid book ID.')
+    current = db.execute('SELECT updated_at FROM books WHERE id = ?', (book['id'],)).fetchone()
+    if current and (expected_updated_at is None or current['updated_at'] != expected_updated_at):
+        raise HTTPException(status_code=409, detail='This book changed since the restore preview. Refresh and review it again.')
+    if not current and expected_updated_at is not None:
+        raise HTTPException(status_code=409, detail='This book was removed since the restore preview.')
+    if book['cover_url'] and book['cover_url'].startswith('/api/books/'):
+        expected_prefix = f"/api/books/{quote(book['id'], safe='')}/uploaded-cover?v="
+        if not book['cover_url'].startswith(expected_prefix) or not image_data:
+            raise HTTPException(status_code=422, detail='The backup is missing this book’s uploaded cover.')
+        image_version = book['cover_url'][len(expected_prefix):]
+        if not re.fullmatch(r'[A-Za-z0-9_-]{1,100}', image_version):
+            raise HTTPException(status_code=422, detail='The backup cover version is invalid.')
+        image_type = image_content_type(image_data)
+        if not image_type or len(image_data) > MAX_COVER_UPLOAD_BYTES:
+            raise HTTPException(status_code=422, detail='The backup cover is invalid or too large.')
+    elif image_data:
+        raise HTTPException(status_code=422, detail='This backup image does not match the book’s cover.')
+    if hosted_mode():
+        ensure_language_columns(db)
+    book['updated_at'] = now_iso()
+    if book['lookup_status'] == 'pending':
+        book['lookup_status'] = 'unavailable'
+    book['synopsis_manually_edited'] = int(book['synopsis_manually_edited'])
+    for field in ('authors', 'genre_tags'):
+        book[field] = json.dumps(book[field])
+    if current:
+        columns = [field for field in BACKUP_COLUMNS if field != 'id']
+        cursor = db.execute('UPDATE books SET ' + ', '.join(field + ' = ?' for field in columns) + ' WHERE id = ? AND updated_at = ?',
+                            [book[field] for field in columns] + [book['id'], expected_updated_at])
+        if not cursor.rowcount:
+            raise HTTPException(status_code=409, detail='This book changed during the restore. Review it again.')
+    else:
+        db.execute('INSERT INTO books (' + ', '.join(BACKUP_COLUMNS) + ') VALUES (' + ', '.join('?' for _ in BACKUP_COLUMNS) + ')',
+                   [book[field] for field in BACKUP_COLUMNS])
+    if image_data:
+        ensure_cover_uploads_table(db)
+        db.execute('''INSERT INTO book_cover_uploads (book_id, image_data, content_type, version)
+            VALUES (?, ?, ?, ?) ON CONFLICT (book_id) DO UPDATE SET
+            image_data = excluded.image_data, content_type = excluded.content_type, version = excluded.version''',
+            (book['id'], image_data, image_type, image_version))
+    return to_book(db.execute('SELECT * FROM books WHERE id = ?', (book['id'],)).fetchone())
+
+
+@app.post('/api/backup/restore-book')
+def restore_backup_book(payload: RestoreBook):
+    image = None
+    if payload.image_base64 is not None:
+        try:
+            image = base64.b64decode(payload.image_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(status_code=422, detail='The backup image is invalid.')
+    with connect_db() as db:
+        return restore_snapshot(db, payload.book.dict(), payload.expected_updated_at, image)
+
+
+@app.get('/api/trash')
+def list_trash(request: FastAPIRequest):
+    if hosted_mode() and not is_owner(request.headers.get('Authorization')):
+        raise HTTPException(status_code=401, detail='Only the bookshelf owner can view removed books.')
+    with connect_db() as db:
+        if not book_trash_exists(db):
+            return []
+        rows = db.execute('SELECT book_id, snapshot, deleted_at FROM book_trash ORDER BY deleted_at DESC').fetchall()
+    return [{'id': row['book_id'], 'title': json.loads(row['snapshot'])['title'], 'deleted_at': row['deleted_at']} for row in rows]
+
+
+@app.post('/api/trash/{book_id}/restore')
+def restore_deleted_book(book_id: str):
+    with connect_db() as db:
+        if not book_trash_exists(db):
+            raise HTTPException(status_code=404, detail='Removed book not found.')
+        row = db.execute('SELECT * FROM book_trash WHERE book_id = ?', (book_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail='Removed book not found.')
+        image = bytes(row['image_data']) if row['image_data'] is not None else None
+        restored = restore_snapshot(db, json.loads(row['snapshot']), None, image, row['content_type'], row['version'])
+        db.execute('DELETE FROM book_trash WHERE book_id = ?', (book_id,))
+        return restored
+
+
 @app.delete("/api/books/{book_id}", status_code=204)
 def delete_book(book_id: str):
-    with connect_db() as db:
-        cursor = db.execute("DELETE FROM books WHERE id = ?", (book_id,))
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Book not found.")
+    try:
+        with connect_db() as db:
+            row = db.execute('SELECT * FROM books WHERE id = ?', (book_id,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail='Book not found.')
+            ensure_book_trash(db)
+            cover_exists = (not hosted_mode() or db.execute("SELECT to_regclass('public.book_cover_uploads') AS name").fetchone()['name'])
+            cover = db.execute('SELECT image_data, content_type, version FROM book_cover_uploads WHERE book_id = ?', (book_id,)).fetchone() if cover_exists else None
+            book = to_book(row)
+            # Only preserve an uploaded image when it is the book's current cover.
+            if (book.get('cover_url') or '').startswith('/api/books/') and not cover:
+                raise HTTPException(status_code=409, detail='The uploaded cover could not be saved for recovery, so this book was not removed.')
+            if not (book.get('cover_url') or '').startswith('/api/books/'):
+                cover = None
+            db.execute('''INSERT INTO book_trash (book_id, snapshot, deleted_at, image_data, content_type, version)
+                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (book_id) DO UPDATE SET snapshot = excluded.snapshot,
+                deleted_at = excluded.deleted_at, image_data = excluded.image_data,
+                content_type = excluded.content_type, version = excluded.version''',
+                (book_id, json.dumps(book), now_iso(), cover['image_data'] if cover else None, cover['content_type'] if cover else None, cover['version'] if cover else None))
+            cursor = db.execute('DELETE FROM books WHERE id = ? AND updated_at = ?', (book_id, book['updated_at']))
+            if not cursor.rowcount:
+                raise HTTPException(status_code=409, detail='This book changed in another window. Reopen it and try again.')
+    except Exception as error:
+        if getattr(error, 'sqlstate', None) == '42501':
+            raise HTTPException(status_code=503, detail='Recoverable removal needs a one-time database update. Your book was not removed.') from error
+        raise
     return None
 
 
@@ -582,7 +764,7 @@ def suggest_genres(book_id: str):
             "genres": {
                 "type": "array",
                 "items": {"type": "string"},
-                "minItems": 3,
+                "minItems": 0,
                 "maxItems": 3,
             }
         },
@@ -591,7 +773,7 @@ def suggest_genres(book_id: str):
     }
     request_body = {
         "model": model,
-        "instructions": "Suggest exactly three concise genre labels for this book. Use the supplied synopsis and metadata. Do not invent plot facts. Return broad-to-specific labels, each under four words.",
+        "instructions": "Suggest up to three concise English genres or themes supported explicitly by the supplied synopsis or existing catalog labels. Do not use outside assumptions, invent plot facts, or guess when evidence is missing. Return an empty list if the supplied evidence does not support a label. Each label must be under four words.",
         "input": json.dumps(
             {
                 "title": book["title"],
@@ -636,16 +818,9 @@ def suggest_genres(book_id: str):
     except (TypeError, ValueError):
         genres = []
     genres = [str(genre).strip() for genre in genres if str(genre).strip()][:3]
-    if len(genres) != 3:
-        raise HTTPException(status_code=502, detail="The AI service did not return three genre labels.")
-    updated_at = now_iso()
-    with connect_db() as db:
-        db.execute(
-            "UPDATE books SET genre_tags = ?, genre_source = 'ai', lookup_status = 'edited', updated_at = ? WHERE id = ?",
-            (json.dumps(genres), updated_at, book_id),
-        )
-        updated = db.execute("SELECT * FROM books WHERE id = ?", (book_id,)).fetchone()
-    return to_book(updated)
+    # Suggestions are a draft. Only an explicit, version-checked book update
+    # can replace the owner's labels.
+    return {"genres": genres, "based_on_updated_at": book["updated_at"]}
 
 
 def fetch_json(url, user_agent="TBR-Shelf/0.1 (personal local bookshelf)"):
@@ -779,11 +954,13 @@ def open_library_search(query):
                 "title": item.get("title", "Untitled"),
                 "authors": item.get("author_name", []),
                 "published_date": str(item.get("first_publish_year")) if item.get("first_publish_year") else None,
-                "page_count": item.get("number_of_pages_median"),
+                # A work can aggregate many editions; its median page count and
+                # first arbitrary ISBN do not describe a particular edition.
+                "page_count": None,
                 "synopsis": None,
                 "categories": (item.get("subject") or [])[:8],
                 "cover_url": "https://covers.openlibrary.org/b/id/{}-L.jpg?default=false".format(cover_id) if cover_id else None,
-                "isbn": matching_isbn or (isbn_list[0] if isbn_list else None),
+                "isbn": matching_isbn,
             }
         )
     if requested_isbn:
@@ -802,7 +979,7 @@ def open_library_search(query):
                 "title": edition.get("title") or work.get("title") or "Untitled",
                 "authors": authors or work.get("authors") or [],
                 "published_date": edition.get("publish_date") or work.get("published_date"),
-                "page_count": edition.get("number_of_pages") or work.get("page_count"),
+                "page_count": edition.get("number_of_pages"),
                 "synopsis": None, "categories": (categories or work.get("categories") or [])[:8],
                 "cover_url": covers.get("large") or covers.get("medium") or covers.get("small") or work.get("cover_url"),
                 "isbn": requested_isbn,
@@ -1282,6 +1459,11 @@ def choose_catalog_match(title, matches):
         return None
     exact = [item for item in matches if normalized_title(item.get("title")) == target]
     if exact:
+        author_sets = [{normalized_title(author) for author in item.get('authors') or [] if normalized_title(author)} for item in exact]
+        author_sets = [authors for authors in author_sets if authors]
+        if len(author_sets) > 1 and not set.intersection(*author_sets):
+            # A title shared by different authors needs a human choice.
+            return None
         # Prefer a useful exact result, preserving catalog relevance for ties.
         return max(exact, key=lambda item: sum(bool(item.get(field)) for field in ("authors", "cover_url", "synopsis", "page_count")))
     author_matches = [(item, matching_query_authors(title, item)) for item in matches]
@@ -1328,6 +1510,50 @@ def fallback_cover_for_match(match, candidates, requested_title):
     return None
 
 
+def sourced_categories(match, candidates):
+    """Use only labels from records established as the same book."""
+    title = normalized_title(match.get('title'))
+    authors = {normalized_title(author) for author in (match.get('authors') or []) if normalized_title(author)}
+    isbn = match.get('isbn')
+    labels = []
+    for candidate in [match, *candidates]:
+        other_authors = {normalized_title(author) for author in (candidate.get('authors') or []) if normalized_title(author)}
+        same = candidate is match or (isbn and same_isbn(isbn, candidate.get('isbn'))) or (
+            title and title == normalized_title(candidate.get('title')) and bool(authors.intersection(other_authors)))
+        if not same:
+            continue
+        for label in candidate.get('categories') or []:
+            if not isinstance(label, str):
+                continue
+            label = label.strip()
+            if not label or len(label) > 100 or re.search(r'^(nyt|oclc|isbn|lccn):|bestseller|language materials', label, re.IGNORECASE):
+                continue
+            if label.casefold() not in {existing.casefold() for existing in labels}:
+                labels.append(label)
+            if len(labels) >= 8:
+                return labels
+    return labels
+
+
+def description_evidence_tags(synopsis):
+    """Extract only explicit themes/genres stated in the source description."""
+    if not synopsis:
+        return []
+    evidence = (
+        ('Horror', r'\b(?:horror|horreur|terror)\b'),
+        ('Mystery', r'\b(?:mystery|misterio|mystère)\b'),
+        ('Thriller', r'\b(?:thriller|suspense|suspenso)\b'),
+        ('Romance', r'\b(?:romance|romántica|romantique)\b'),
+        ('Fantasy', r'\b(?:fantasy|fantasía|fantaisie)\b'),
+        ('Witches', r'\b(?:witch(?:es|craft)?|bruj(?:a|as|ería)|sorcières?)\b'),
+        ('Vampires', r'\b(?:vampires?|vampiros?)\b'),
+        ('Ghosts', r'\b(?:ghosts?|fantasmas?|fantômes?)\b'),
+        ('Folklore', r'\b(?:folklore|folclore)\b'),
+        ('Murder', r'\b(?:murder(?:ed)?|asesinato|meurtre)\b'),
+    )
+    return [label for label, pattern in evidence if re.search(pattern, synopsis, flags=re.IGNORECASE)]
+
+
 def enrich_new_book(book_id, title):
     with connect_db() as db:
         row = db.execute("SELECT title, isbn, lookup_status FROM books WHERE id = ?", (book_id,)).fetchone()
@@ -1343,6 +1569,7 @@ def enrich_new_book(book_id, title):
         if not match:
             status = "not_found"
         else:
+            match = {**match, 'categories': sourced_categories(match, candidates)}
             if not match.get("cover_url"):
                 match = {**match, "cover_url": fallback_cover_for_match(match, candidates, lookup)}
             literal_slug = match.get("provider_id") or ""
@@ -1355,6 +1582,8 @@ def enrich_new_book(book_id, title):
             match["synopsis"] = description["synopsis"] if description else None
             match["synopsis_source"] = description["source"] if description else None
             match["synopsis_source_url"] = description["url"] if description else None
+            existing = {label.casefold() for label in match['categories']}
+            match['categories'] = (match['categories'] + [label for label in description_evidence_tags(match['synopsis']) if label.casefold() not in existing])[:8]
             status = "found"
     except Exception:
         logging.getLogger(__name__).exception("Automatic book lookup failed")
@@ -1373,7 +1602,7 @@ def enrich_new_book(book_id, title):
                     match.get("title") if row["isbn"] or matching_query_authors(title, match) else title,
                     json.dumps(match.get("authors") or []), match.get("published_date"),
                     match.get("page_count"), match.get("synopsis"), match.get("synopsis_source"), match.get("synopsis_source_url"),
-                    json.dumps((match.get("categories") or [])[:3]), match.get("cover_url"),
+                    json.dumps((match.get("categories") or [])[:8]), match.get("cover_url"),
                     row["isbn"] or match.get("isbn"), match.get("provider"), match.get("provider_id"),
                     status, now_iso(), book_id, title,
                 ),

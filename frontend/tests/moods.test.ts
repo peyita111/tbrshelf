@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { booksForMood, booksWithoutMoods, moodsForBooks, themeKey } from '../src/moods.ts'
+import { booksForMood, booksWithoutMoods, displayBookTags, moodsForBooks, themeKey } from '../src/moods.ts'
 
 const books = [
   { id: '1', status: 'to_read' as const, genre_tags: ['Murder', 'Asesinato', 'Assassins', 'nyt:combined-print-and-e-book-fiction=2023-10-22'] },
@@ -14,6 +14,10 @@ const books = [
   { id: '9', status: 'to_read' as const, genre_tags: [] },
   { id: '10', status: 'reading' as const, genre_tags: ['Mystery'] },
 ]
+
+test('book labels translate known categories and hide catalog codes', () => {
+  assert.deepEqual(displayBookTags(['Asesinato', 'Roman policier', 'nyt:fiction=2023', 'genre:fantasy']), ['Assassins & murder', 'Mysteries', 'Fantasy'])
+})
 
 test('Spanish and French tags become English themes with each unread book counted once', () => {
   const moods = moodsForBooks(books)

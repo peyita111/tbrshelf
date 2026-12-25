@@ -1,6 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { matchesShelfSearch } from '../src/bookSearch.ts'
+import { isPossibleDuplicate, matchesShelfSearch } from '../src/bookSearch.ts'
+
+test('duplicate detection understands an author keyword or matching ISBN without guessing', () => {
+  const book = { title: 'Turbulence', authors: ['David Szalay'], isbn: '0061120081' }
+  assert.equal(isPossibleDuplicate(book, 'turbulence Szalay'), true)
+  assert.equal(isPossibleDuplicate(book, 'Turbulence Another Author'), false)
+  assert.equal(isPossibleDuplicate(book, '978-0-06-112008-4'), true)
+})
 import { isbnVariants, looksLikeIsbn, normalizeIsbn } from '../src/isbn.ts'
 
 test('finds a book by title and author, in either order', () => {

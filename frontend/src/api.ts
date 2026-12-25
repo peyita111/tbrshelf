@@ -58,6 +58,10 @@ export const api = {
       method: 'PUT', headers: { 'Content-Type': image.type }, body: image,
     }),
   deleteBook: (id: string) => request<void>(`/api/books/${id}`, { method: 'DELETE' }),
+  trash: () => request<{ id: string; title: string; deleted_at: string }[]>('/api/trash'),
+  restoreDeletedBook: (id: string) => request<Book>(`/api/trash/${encodeURIComponent(id)}/restore`, { method: 'POST' }),
+  restoreBook: (book: Book, expectedUpdatedAt: string | null, imageBase64: string | null) =>
+    request<Book>('/api/backup/restore-book', { method: 'POST', body: JSON.stringify({ book, expected_updated_at: expectedUpdatedAt, image_base64: imageBase64 }) }),
   catalogSearch: (query: string) =>
     request<CatalogMatch[]>(`/api/catalog/search?q=${encodeURIComponent(query)}`),
   coverSearch: (query: string, author: string, signal?: AbortSignal) => {
@@ -72,5 +76,5 @@ export const api = {
   enrichBook: (id: string) => request<Book>(`/api/books/${id}/enrich`, { method: 'POST' }),
   detectLanguage: (id: string) => request<Book>(`/api/books/${id}/detect-language`, { method: 'POST' }),
   suggestGenres: (id: string) =>
-    request<Book>(`/api/books/${id}/suggest-genres`, { method: 'POST' }),
+    request<{ genres: string[]; based_on_updated_at: string }>(`/api/books/${id}/suggest-genres`, { method: 'POST' }),
 }

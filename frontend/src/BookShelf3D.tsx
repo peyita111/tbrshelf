@@ -1,7 +1,7 @@
 import { MathUtils } from 'three'
 import { api } from './api'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode, RefObject } from 'react'
 import { paletteForCover } from './coverPalette'
 import type { BookPalette } from './coverPalette'
 import { paletteForColor } from './spineColor'
@@ -20,18 +20,28 @@ const palettes = [
   { cover: '#b88b87', ink: '#342725', accent: '#f3dad1' },
 ]
 
-function useBookPalette(book: Book) {
+function useBookPalette(book: Book, elementRef: RefObject<HTMLElement | null>) {
   const [coverPalette, setCoverPalette] = useState<BookPalette | null>(null)
+  const [visible, setVisible] = useState(false)
+  useEffect(() => {
+    const element = elementRef.current
+    if (!element || typeof IntersectionObserver === 'undefined') { setVisible(true); return }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) { setVisible(true); observer.disconnect() }
+    }, { rootMargin: '350px' })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [elementRef])
   useEffect(() => {
     let current = true
     setCoverPalette(null)
-    if (book.cover_url && !book.spine_color) {
+    if (visible && book.cover_url && !book.spine_color) {
       void paletteForCover(book.cover_url, book.id).then((result) => {
         if (current) setCoverPalette(result)
       })
     }
     return () => { current = false }
-  }, [book.cover_url, book.id, book.spine_color])
+  }, [book.cover_url, book.id, book.spine_color, visible])
   return paletteForColor(book.spine_color) ?? coverPalette ?? palettes[numberFor(book.id) % palettes.length]
 }
 
@@ -51,7 +61,7 @@ function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion,
   const progress = useRef(0)
   const [brokenSpine, setBrokenSpine] = useState(false)
   const [brokenCover, setBrokenCover] = useState(false)
-  const palette = useBookPalette(book)
+  const palette = useBookPalette(book, buttonRef)
   const { height, spineWidth, coverWidth, lean } = layout
 
   useLayoutEffect(() => {
@@ -150,7 +160,7 @@ function ShelfBook({ book, layout, compact, titleWidth, selected, reducedMotion,
       </span>
       <span className="cover-face" aria-hidden="true">
         {book.cover_url && !brokenCover ? (
-          <img src={api.coverUrl(book.cover_url)} alt="" onError={() => setBrokenCover(true)} />
+          <img src={api.coverUrl(book.cover_url)} alt="" loading="lazy" onError={() => setBrokenCover(true)} />
         ) : (
           <span className="cover-fallback"><span>✳</span><strong>{book.title}</strong><small>{book.authors[0] || 'A story for later'}</small></span>
         )}
@@ -189,7 +199,8 @@ function InlineDetails({ children, width }: { children: ReactNode; width: number
 }
 
 function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: Book; compact: boolean; width: number; thickness: number; onSelect: () => void }) {
-  const palette = useBookPalette(book)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const palette = useBookPalette(book, buttonRef)
   const style = {
     '--book-color': palette.cover,
     '--book-ink': palette.ink,
@@ -199,7 +210,7 @@ function HorizontalBook({ book, compact, width, thickness, onSelect }: { book: B
     '--stack-title-size': `${horizontalTitleSize(book.title, compact)}px`,
     alignSelf: (['flex-start', 'center', 'flex-end'] as const)[numberFor(`align-stack:${book.id}`) % 3],
   } as CSSProperties
-  return <button type="button" className="stack-book" style={style} onClick={onSelect}
+  return <button ref={buttonRef} type="button" className="stack-book" style={style} onClick={onSelect}
     aria-label={`${book.title}${book.authors.length ? ` by ${book.authors.join(', ')}` : ''}`}
     aria-pressed={false} title={book.title} data-book-id={book.id}>
     <span aria-hidden="true">✳</span><span className="stack-book-title">{book.title}</span>
@@ -242,10 +253,11 @@ type ShelfUnit =
   | { kind: 'book'; book: Book; layout: ShelfBookLayout; selected: boolean; width: number; detailsWidth: number }
   | { kind: 'stack'; books: Book[]; widths: number[]; thicknesses: number[]; width: number }
 
-export default function BookShelf3D({ books, selectedId, details, onSelect }: {
+export default function BookShelf3D({ books, selectedId, details, expandedSynopsis, onSelect }: {
   books: Book[]
   selectedId: string | null
   details: ReactNode
+  expandedSynopsis?: ReactNode
   onSelect: (book: Book) => void
 }) {
   const shelvesRef = useRef<HTMLDivElement>(null)
@@ -389,7 +401,12 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
         // so its neighbors never jump to another shelf during the animation.
         const displayUnits = expandShelfGroups(row.items.map(({ value }) => value.kind === 'book' ? [value.book] : value.books), openIds).map(({ books: group, baseIndex }) => {
           const value = row.items[baseIndex].value
-          const unit = group.length === 1 ? makeBookUnit(group[0], layoutsById.get(group[0].id)!) : value
+          let unit: ShelfUnit
+          if (value.kind === 'stack' && !group.some((book) => openIds.has(book.id))) {
+            const indices = group.map((book) => value.books.findIndex((item) => item.id === book.id))
+            const widths = indices.map((index) => value.widths[index])
+            unit = { kind: 'stack', books: group, widths, thicknesses: indices.map((index) => value.thicknesses[index]), width: Math.max(...widths) }
+          } else unit = group.length === 1 ? makeBookUnit(group[0], layoutsById.get(group[0].id)!) : value
           return { unit, baseIndex }
         })
         const scrollable = displayUnits.some(({ unit }) => unit.kind === 'book' && (unit.selected || isMoving(unit.book.id)))
@@ -398,10 +415,11 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
           const spacing = gapBetween(previous?.unit, unit, false)
           const afterGapOrnament = gapOrnament && baseIndex === gapOrnament.insertAt && previous?.baseIndex !== baseIndex
           const gapBefore = afterGapOrnament ? Math.floor(spacing / 2) : spacing
-          const stackOrnament = stackDecorations[rowIndex].find((item) => item.stackIndex === baseIndex)
+          const isFirstStack = displayUnits.findIndex((item) => item.baseIndex === baseIndex && item.unit.kind === 'stack') === index
+          const stackOrnament = isFirstStack ? stackDecorations[rowIndex].find((item) => item.stackIndex === baseIndex) : undefined
           return unit.kind === 'stack'
           ? <div className="shelf-stack" key={unit.books[0].id} style={{ width: unit.width, marginLeft: gapBefore }}>
-              {ornament?.stackIndex === baseIndex && decoration(unit.width, true)}
+              {isFirstStack && ornament?.stackIndex === baseIndex && decoration(unit.width, true)}
               {stackOrnament && <ShelfOrnament ornaments={[stackOrnament.name]} width={unit.width} onStack lazy={rowIndex > 1} />}
               {unit.books.map((book, index) => <HorizontalBook key={book.id} book={book} compact={compact} width={unit.widths[index]} thickness={unit.thicknesses[index]} onSelect={() => onSelect(book)} />)}
             </div>
@@ -416,13 +434,13 @@ export default function BookShelf3D({ books, selectedId, details, onSelect }: {
           const spacing = gapOrnament && position > 0 ? gapBetween(displayUnits[position - 1].unit, displayUnits[position].unit, false) : 0
           items.splice(position < 0 ? items.length : position, 0, <div key="ornament" style={{ marginLeft: Math.ceil(spacing / 2) }}>{decoration(ornament.width, false)}</div>)
         }
-        return <div className={`shelf-row${scrollable ? ' shelf-row--scrollable' : ''}`} key={rowKey}>
+        return <Fragment key={rowKey}><div className={`shelf-row${scrollable ? ' shelf-row--scrollable' : ''}`}>
           <div className="shelf-row-viewport" role={scrollable ? 'region' : undefined} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? 'Scroll to see the open book and its shelf' : undefined}>
             <div className="shelf-row-content" style={{ justifyContent: placement.alignment }}>
               {items}
             </div>
           </div>
-        </div>
+        </div>{compact && selectedId && row.items.some(({ value }) => value.kind === 'book' ? value.book.id === selectedId : value.books.some((book) => book.id === selectedId)) && expandedSynopsis}</Fragment>
       })}
     </div>
   )
